@@ -50,3 +50,4 @@ Recommendation: import only the channels you want; see research.md for options.
 | 2026-10-20 | Final review: full findings table (docs) | ba997b9 | Gate 3 219/219 |
 | 2026-10-20 | Final review R11: cap of 1000 distinct identifiers per request (Q2) | e1fc98b | Gate 3 224/224 |
 | 2026-10-20 | Final review R12: opens of the same channel / stream serialized (Q4); overlap check is a go-live hard stop | 5957e2f | Gate 3 224/224 |
+| 2026-10-26 | Session scrub also covers NowViewingItem on 10.11.11 (found during the 12.2 port; SessionInfoDto.cs:107, SessionManager.cs:1198) | (this commit) | Gate 3 224/224 |

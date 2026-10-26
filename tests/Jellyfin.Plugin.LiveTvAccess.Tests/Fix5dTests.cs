@@ -163,6 +163,26 @@ public class Fix5dTests
         Assert.Equal(Upstream, session.NowPlayingItem.MediaSources[0].Path);
     }
 
+    // 10.11.11 SessionInfoDto carries full BaseItemDtos in NowPlayingItem, NowViewingItem (:107) and
+    // NowPlayingQueueFullItems (:155); SessionManager.cs:1198/:1206 copies all three into the DTO.
+    [Fact]
+    public async Task Sessions_NowViewingAndQueueLiveSources_AreScrubbed()
+    {
+        var w = new World();
+        BaseItemDto LiveTvDto() => new() { Type = Jellyfin.Data.Enums.BaseItemKind.TvChannel, MediaSources = [new MediaSourceInfo { Path = Upstream }] };
+        var session = new SessionInfoDto
+        {
+            NowViewingItem = LiveTvDto(),
+            NowPlayingQueueFullItems = [LiveTvDto()],
+        };
+        var result = await w.RunWithResult(World.Principal(w.UserA.Id), "Session", "GetSessions", new ObjectResult(new[] { session }));
+        var scrubbed = ((IEnumerable<SessionInfoDto>)((ObjectResult)result!).Value!).Single();
+        Assert.True(string.IsNullOrEmpty(scrubbed.NowViewingItem!.MediaSources![0].Path));
+        Assert.True(string.IsNullOrEmpty(scrubbed.NowPlayingQueueFullItems![0].MediaSources![0].Path));
+        Assert.Equal(Upstream, session.NowViewingItem.MediaSources[0].Path);
+        Assert.Equal(Upstream, session.NowPlayingQueueFullItems[0].MediaSources![0].Path);
+    }
+
     [Fact]
     public async Task LiveTvConfig_TunerAndListingSecrets_AreBlankedForNonAdmins()
     {
