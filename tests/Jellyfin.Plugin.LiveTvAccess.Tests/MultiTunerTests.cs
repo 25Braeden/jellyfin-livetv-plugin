@@ -266,6 +266,108 @@ public class MultiTunerTests
         Assert.Null(await Open(w, w.UserA.Id, w.Tuner2Channel));
     }
 
+    /// <summary>A game of a channel plugin such as Sports Hub, as Jellyfin stores it.</summary>
+    private static Video Game(World w, string name, bool live = true)
+        => w.AddItem(new Video { Id = Guid.NewGuid(), Name = name, ChannelId = Guid.NewGuid(), Tags = live ? ["livestream"] : [] });
+
+    private static Task<int?> Play(World w, Guid user, Video game, string controller = "DynamicHls", string action = "GetLiveHlsStream", Func<Task>? during = null)
+        => Run(w, user, controller, action, new() { ["itemId"] = game.Id }, null, "host1", during, "itemId");
+
+    private static Task<int?> StopItem(World w, Guid user, Video game)
+        => Run(w, user, "Playstate", "ReportPlaybackStopped", new() { ["playbackStopInfo"] = new PlaybackStopInfo { ItemId = game.Id } });
+
+    [Fact]
+    public async Task Limit_LiveChannelItem_CountsLikeAChannel_BothWays()
+    {
+        var w = TwoTuners();
+        var game = Game(w, "Game 1");
+        Assert.Null(await Play(w, w.UserA.Id, game));
+        Assert.Null(await Play(w, w.UserA.Id, game)); // the next HLS request, or a second device
+        Assert.Equal(409, await Open(w, w.UserA.Id, w.Tuner1Channel));
+        Assert.Equal(409, await Play(w, w.UserA.Id, Game(w, "Game 2")));
+        Assert.Null(await Open(w, w.UserB.Id, w.Tuner2Channel));
+
+        Assert.Null(await StopItem(w, w.UserA.Id, game));
+        Assert.Null(await Open(w, w.UserA.Id, w.Tuner1Channel));
+        Assert.Equal(409, await Play(w, w.UserA.Id, game));
+    }
+
+    [Fact]
+    public async Task Limit_LiveChannelItem_DoesNotApplyToAdmins_OrWhenOff_OrToOtherVideos()
+    {
+        var w = TwoTuners();
+        Assert.Null(await Open(w, w.Admin.Id, w.Tuner1Channel));
+        Assert.Null(await Play(w, w.Admin.Id, Game(w, "Game 1")));
+
+        Assert.Null(await Open(w, w.UserA.Id, w.Tuner1Channel));
+        Assert.Null(await Play(w, w.UserA.Id, Game(w, "A podcast episode", live: false)));
+
+        w = TwoTuners(limit: false);
+        Assert.Null(await Open(w, w.UserA.Id, w.Tuner1Channel));
+        Assert.Null(await Play(w, w.UserA.Id, Game(w, "Game 1")));
+    }
+
+    [Fact]
+    public async Task Limit_LiveChannelItem_PlaybackInfo_IsRefusedEarly_AndDoesNotCount()
+    {
+        var w = TwoTuners();
+        var game = Game(w, "Game 1");
+        Dictionary<string, object?> Args() => new() { ["itemId"] = game.Id, ["playbackInfoDto"] = new PlaybackBody { AutoOpenLiveStream = true } };
+        Task<int?> Info() => Run(w, w.UserA.Id, "MediaInfo", "GetPostedPlaybackInfo", Args(), null, "host1", null, "itemId");
+        Assert.Null(await Info());
+        Assert.Null(await Open(w, w.UserA.Id, w.Tuner1Channel));
+        Assert.Equal(409, await Info());
+    }
+
+    [Fact]
+    public async Task Limit_LiveChannelItem_TwoSimultaneousStarts_OnlyOnePasses()
+    {
+        var w = TwoTuners();
+        int? second = null;
+        Assert.Null(await Play(w, w.UserA.Id, Game(w, "Game 1"), during: async () => second = await Open(w, w.UserA.Id, w.Tuner1Channel)));
+        Assert.Equal(409, second);
+    }
+
+    [Fact]
+    public async Task Limit_LiveChannelItem_FailedRequest_DoesNotCount()
+    {
+        var w = TwoTuners();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Play(w, w.UserA.Id, Game(w, "Game 1"), during: () => throw new InvalidOperationException()));
+        Assert.Null(await Open(w, w.UserA.Id, w.Tuner1Channel));
+    }
+
+    [Fact]
+    public async Task Limit_LiveChannelItem_CountsWhileTheAppReportsPlayingIt_ThenExpires()
+    {
+        var w = TwoTuners();
+        w.Streams.ReportGrace = TimeSpan.FromMilliseconds(-1);
+        var game = Game(w, "Game 1");
+        var session = new SessionInfo(w.SessionManager, NullLogger.Instance)
+        {
+            UserId = w.UserA.Id,
+            NowPlayingItem = new MediaBrowser.Model.Dto.BaseItemDto { Id = game.Id },
+            LastPlaybackCheckIn = DateTime.UtcNow,
+        };
+        w.Sessions.Add(session);
+        Assert.Null(await Play(w, w.UserA.Id, game));
+        Assert.Equal(409, await Open(w, w.UserA.Id, w.Tuner1Channel));
+
+        session.LastPlaybackCheckIn = DateTime.UtcNow.AddMinutes(-3); // the app went away without a stop report
+        Assert.Null(await Open(w, w.UserA.Id, w.Tuner1Channel));
+    }
+
+    [Fact]
+    public void Limit_LiveChannelItem_DirectStream_CountsUntilTheResponseEnds()
+    {
+        var w = TwoTuners();
+        var (a, game, other) = (w.UserA.Id, Guid.NewGuid(), Guid.NewGuid());
+        Assert.True(w.Streams.TryBeginItem(a, game, true));
+        w.Streams.ReleaseItem(a, game); // the stop report can arrive before the connection closes
+        Assert.True(w.Streams.IsBusyForItem(a, other));
+        w.Streams.EndItem(a, game, false);
+        Assert.False(w.Streams.IsBusyForItem(a, other));
+    }
+
     private sealed class PlaybackBody
     {
         public bool? AutoOpenLiveStream { get; set; }

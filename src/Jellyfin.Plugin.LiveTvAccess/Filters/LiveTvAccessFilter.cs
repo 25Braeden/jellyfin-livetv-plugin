@@ -33,7 +33,7 @@ namespace Jellyfin.Plugin.LiveTvAccess.Filters;
 /// </summary>
 public class LiveTvAccessFilter : IAsyncActionFilter
 {
-    private const string SecondStreamMessage = "You're already watching another live channel. Stop it and try again.";
+    private const string SecondStreamMessage = "You're already watching another live channel or game. Stop it and try again.";
 
     private static readonly Caller AnonymousCaller = new(Guid.Empty, IsApiKey: false, IsAdministrator: false, HasLiveTvAccess: false);
     private static long _requestsChecked;
@@ -121,7 +121,8 @@ public class LiveTvAccessFilter : IAsyncActionFilter
             return;
         }
 
-        if (!TryReserveStreams(context, action, effective, openingKeys, out var reservation))
+        if (!TryReserveStreams(context, action, effective, openingKeys, out var reservation)
+            || !TryBeginLiveItem(context, action, effective, reservation is not null, out var liveItem))
         {
             return;
         }
@@ -137,11 +138,21 @@ public class LiveTvAccessFilter : IAsyncActionFilter
             {
                 _streams.Complete(reservation, executed is not null && Succeeded(executed));
             }
+
+            if (liveItem is { } item)
+            {
+                EndLiveItem(context, action!, effective.UserId, item, executed is not null && Succeeded(executed));
+            }
         }
 
         if (LiveTvEndpoints.StoppedLiveStreamId(action, context.ActionArguments) is { } stopped)
         {
             _streams.Release(effective.UserId, stopped);
+        }
+
+        if (LiveTvEndpoints.StoppedItemId(action, context.ActionArguments) is { } stoppedItem)
+        {
+            _streams.ReleaseItem(effective.UserId, stoppedItem);
         }
 
         if (!AccessPolicy.IsExempt(effective) && !HideUpstreamUrls(context, executed, effective))
@@ -227,13 +238,64 @@ public class LiveTvAccessFilter : IAsyncActionFilter
             return true;
         }
 
-        var enforce = !AccessPolicy.IsExempt(caller) && (Plugin.Instance?.Configuration.LimitUsersToOneStream ?? true);
-        reservation = _streams.TryReserve(caller.UserId, streams, enforce);
-        if (reservation is not null)
+        reservation = _streams.TryReserve(caller.UserId, streams, IsLimited(caller));
+        return reservation is not null || RefuseSecondStream(context, action, caller);
+    }
+
+    private static bool IsLimited(Caller caller)
+        => !AccessPolicy.IsExempt(caller) && (Plugin.Instance?.Configuration.LimitUsersToOneStream ?? true);
+
+    /// <summary>
+    /// Counts a request that plays a live item of a channel plugin (see <see cref="UserStreamLimiter"/>), like
+    /// <see cref="TryReserveStreams"/>. Playback info opens nothing for such an item, so it is only refused early.
+    /// </summary>
+    private bool TryBeginLiveItem(ActionExecutingContext context, ControllerActionDescriptor? action, Caller caller, bool reserved, out Guid? liveItem)
+    {
+        liveItem = null;
+        if (reserved
+            || LiveTvEndpoints.PlayedItemId(action, context.ActionArguments) is not { } itemId
+            || !LiveTvEndpoints.OpensNow(action, context.ActionArguments)
+            || !_access.IsLiveChannelItem(itemId))
         {
             return true;
         }
 
+        if (action!.ControllerName == "MediaInfo")
+        {
+            return !IsLimited(caller) || !_streams.IsBusyForItem(caller.UserId, itemId) || RefuseSecondStream(context, action, caller);
+        }
+
+        if (!_streams.TryBeginItem(caller.UserId, itemId, IsLimited(caller)))
+        {
+            return RefuseSecondStream(context, action, caller);
+        }
+
+        liveItem = itemId;
+        return true;
+    }
+
+    /// <summary>
+    /// An HLS request is one of many, so the item keeps counting for a while. Any other response is the stream itself:
+    /// the item counts until the response has been sent or the app hangs up.
+    /// </summary>
+    private void EndLiveItem(ActionExecutingContext context, ControllerActionDescriptor action, Guid userId, Guid itemId, bool succeeded)
+    {
+        if (!succeeded || action.ControllerName == "DynamicHls")
+        {
+            _streams.EndItem(userId, itemId, succeeded);
+            return;
+        }
+
+        context.HttpContext.Response.OnCompleted(() =>
+        {
+            _streams.EndItem(userId, itemId, false);
+            return Task.CompletedTask;
+        });
+    }
+
+    /// <summary>Sets a 409 and returns <c>false</c>.</summary>
+    private bool RefuseSecondStream(ActionExecutingContext context, ControllerActionDescriptor? action, Caller caller)
+    {
         _logger.LogInformation(
             "LiveTvAccess: refused a second live stream for user={UserId} {Action}",
             caller.UserId.ToString("N"),

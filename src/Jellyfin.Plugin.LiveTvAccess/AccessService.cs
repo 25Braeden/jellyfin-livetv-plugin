@@ -407,6 +407,18 @@ public class AccessService
     }
 
     /// <summary>
+    /// Gets whether an item is a live video of a channel plugin, such as a Sports Hub game. Jellyfin tags the items a
+    /// plugin marks as live (src/Jellyfin.LiveTv/Channels/ChannelManager.cs:1140-1155, read by Video.cs:186-192) and
+    /// plays their URL directly, without opening a live stream.
+    /// </summary>
+    /// <param name="itemId">The item id.</param>
+    /// <returns><c>true</c> if it is live.</returns>
+    public bool IsLiveChannelItem(Guid itemId)
+        => itemId != Guid.Empty
+            && _libraryManager.GetItemById(itemId) is MediaBrowser.Controller.Entities.Video { SourceType: MediaBrowser.Controller.Entities.SourceType.Channel } video
+            && video.Tags.Contains("livestream", StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Gets the live stream ids a request with these <see cref="OpeningKeys"/> can open.
     /// </summary>
     /// <param name="openingKeys">The opening keys.</param>

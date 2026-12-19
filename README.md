@@ -47,7 +47,8 @@ Jellyfin has no per-user tuner setting, so the plugin builds one from Jellyfin's
    stream. Responses are also scrubbed so non-admins don't see tuner URLs or provider credentials.
 4. **One stream per user.** With *Limit each user to one live stream at a time* (on by default), the plugin tracks
    which open streams each non-admin user is using, across all tuners, and refuses a second one with HTTP 409. The same
-   channel on two of the user's devices shares one stream and counts once. Jellyfin's own *simultaneous stream limit*
+   channel on two of the user's devices shares one stream and counts once. Live items of other channel plugins, such as
+   Sports Hub's *Live Sports* games, count too. Jellyfin's own *simultaneous stream limit*
    per tuner still applies too.
 5. **Fails closed.** An unconfigured plugin, or one that detects a different Jellyfin version, denies Live TV to
    non-admins until fixed. Admins and library playback (movies, music) are unaffected.
@@ -83,9 +84,9 @@ You build the plugin yourself; there is no plugin repository or prebuilt downloa
    scripts/package_release.sh
    ```
 
-   This creates `dist/LiveTvAccess_0.1.2.0/` (two DLLs and a `meta.json`) and `dist/LiveTvAccess_0.1.2.0.tar.gz`, and
+   This creates `dist/LiveTvAccess_0.1.3.0/` (two DLLs and a `meta.json`) and `dist/LiveTvAccess_0.1.3.0.tar.gz`, and
    prints SHA-256 sums.
-3. Copy the `LiveTvAccess_0.1.2.0` folder into your Jellyfin `plugins/` directory (for the Docker image, that is
+3. Copy the `LiveTvAccess_0.1.3.0` folder into your Jellyfin `plugins/` directory (for the Docker image, that is
    `/config/plugins/`, owned by the user Jellyfin runs as) and restart Jellyfin.
 4. In Jellyfin, for each M3U tuner under *Dashboard > Live TV*, set **Simultaneous stream limit** to at least `1`, and
    to no more than your provider allows. (`0`, unlimited, lets apps play without Jellyfin opening a counted stream.)

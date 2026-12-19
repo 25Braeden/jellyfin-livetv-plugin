@@ -205,6 +205,32 @@ public static class LiveTvEndpoints
             : null;
     }
 
+    /// <summary>
+    /// Gets the item an <see cref="IsOpening"/> request plays (its route <c>itemId</c>), if it names one.
+    /// </summary>
+    /// <param name="action">The action, if it is a controller action.</param>
+    /// <param name="arguments">The action arguments.</param>
+    /// <returns>The item id, or <c>null</c>.</returns>
+    public static Guid? PlayedItemId(Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor? action, IDictionary<string, object?> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return IsOpening(action) ? Argument(arguments, "itemId") as Guid? : null;
+    }
+
+    /// <summary>
+    /// Gets the item a "stopped" report names (PlaystateController.cs:247-262, :445-503), or <c>null</c> for any other request.
+    /// </summary>
+    /// <param name="action">The action, if it is a controller action.</param>
+    /// <param name="arguments">The action arguments.</param>
+    /// <returns>The item id, or <c>null</c>.</returns>
+    public static Guid? StoppedItemId(Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor? action, IDictionary<string, object?> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return action?.ControllerName == "Playstate" && action.ActionName is ("ReportPlaybackStopped" or "OnPlaybackStopped" or "OnPlaybackStoppedLegacy")
+            ? (Argument(arguments, "itemId") ?? BodyValue(arguments, "ItemId")) as Guid?
+            : null;
+    }
+
     private static object? BodyValue(IDictionary<string, object?> arguments, string property)
         => arguments.Values.Select(v => v?.GetType().GetProperty(property)?.GetValue(v)).FirstOrDefault(v => v is not null);
 

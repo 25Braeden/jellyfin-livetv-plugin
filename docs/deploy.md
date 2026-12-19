@@ -3,7 +3,7 @@
 This is a runbook for you to follow by hand. Nothing in this project connects to the VPS. Commands marked **(VPS)**
 run on the server in a shell you open yourself; commands marked **(local)** run in this project folder.
 
-- Plugin: `LiveTvAccess` 0.1.2.0, GUID `4d5aa36c-9164-4f4d-ba7f-0fa6c25bfd28`.
+- Plugin: `LiveTvAccess` 0.1.3.0, GUID `4d5aa36c-9164-4f4d-ba7f-0fa6c25bfd28`.
 - Server: Jellyfin **10.11.11 only** (official image `jellyfin/jellyfin:10.11.11`). The plugin checks Jellyfin's
   endpoint shapes at startup; on any other version expect the self-check to fail (see Troubleshooting).
 - Production layout: the stack is in `/opt/media-server`. Host `/opt/media-server/jellyfin/config` is `/config` in
@@ -13,7 +13,7 @@ Paths used below (host side):
 
 | What | Path |
 |---|---|
-| Plugin folder | `/opt/media-server/jellyfin/config/plugins/LiveTvAccess_0.1.2.0/` |
+| Plugin folder | `/opt/media-server/jellyfin/config/plugins/LiveTvAccess_0.1.3.0/` |
 | Plugin config file | `/opt/media-server/jellyfin/config/plugins/configurations/Jellyfin.Plugin.LiveTvAccess.xml` |
 | Jellyfin Live TV config (tuner URLs) | `/opt/media-server/jellyfin/config/config/livetv.xml` |
 | Jellyfin database | `/opt/media-server/jellyfin/config/data/` |
@@ -89,7 +89,7 @@ where it says so.
 
       scripts/package_release.sh
 
-      This produces `dist/LiveTvAccess_0.1.2.0.tar.gz` and prints SHA-256 sums. Keep the sums to compare on the
+      This produces `dist/LiveTvAccess_0.1.3.0.tar.gz` and prints SHA-256 sums. Keep the sums to compare on the
       server.
 - [ ] **Have a way to tell users.** Plan a short window: Live TV is denied for non-admins until the plugin is
       configured and its first sync and self-check pass. That takes seconds, unless a guide refresh is needed.
@@ -148,7 +148,7 @@ version can still load the file after a rollback.
 
 ## 3. Deploy (VPS)
 
-Copy `dist/LiveTvAccess_0.1.2.0.tar.gz` (and, for option A, `Jellyfin.Plugin.LiveTvAccess.xml`) to your home
+Copy `dist/LiveTvAccess_0.1.3.0.tar.gz` (and, for option A, `Jellyfin.Plugin.LiveTvAccess.xml`) to your home
 directory on the VPS yourself, for example with `scp`. Then:
 
 ```sh
@@ -161,10 +161,10 @@ sudo tar -C /opt/media-server/jellyfin -czf /opt/media-server/backup-jellyfin-co
 ls -lh /opt/media-server/backup-jellyfin-config-*.tgz
 
 # 2. Install the plugin (check the sums against the ones package_release.sh printed).
-sha256sum ~/LiveTvAccess_0.1.2.0.tar.gz
-sudo tar --no-same-owner -xzf ~/LiveTvAccess_0.1.2.0.tar.gz -C /opt/media-server/jellyfin/config/plugins/
-sudo chown -R 1000:1000 /opt/media-server/jellyfin/config/plugins/LiveTvAccess_0.1.2.0
-sha256sum /opt/media-server/jellyfin/config/plugins/LiveTvAccess_0.1.2.0/*
+sha256sum ~/LiveTvAccess_0.1.3.0.tar.gz
+sudo tar --no-same-owner -xzf ~/LiveTvAccess_0.1.3.0.tar.gz -C /opt/media-server/jellyfin/config/plugins/
+sudo chown -R 1000:1000 /opt/media-server/jellyfin/config/plugins/LiveTvAccess_0.1.3.0
+sha256sum /opt/media-server/jellyfin/config/plugins/LiveTvAccess_0.1.3.0/*
 
 # 3. Option A only: put the config in place before the start.
 sudo install -o 1000 -g 1000 -m 0600 ~/Jellyfin.Plugin.LiveTvAccess.xml \
@@ -179,8 +179,8 @@ docker compose logs -f --since 2m jellyfin 2>&1 | grep -E "LiveTvAccess|Startup 
 Expected log lines, in roughly this order:
 
 ```
-Loaded plugin: LiveTvAccess 0.1.2.0
-LiveTvAccess plugin 0.1.2.0 loaded
+Loaded plugin: LiveTvAccess 0.1.3.0
+LiveTvAccess plugin 0.1.3.0 loaded
 LiveTvAccess: config loaded (version 0), tuners [tuner1, tuner2], 2 user assignment(s)
 LiveTvAccess: initial sync complete; Live TV access enforcement is active
 LiveTvAccess: self-check passed: tuner1 (N channels, 1 users), tuner2 (M channels, 1 users)
@@ -249,7 +249,7 @@ unaffected. It recovers by itself within a minute of the fix, or immediately wit
 ```sh
 cd /opt/media-server
 docker compose stop jellyfin
-sudo mv /opt/media-server/jellyfin/config/plugins/LiveTvAccess_0.1.2.0 /opt/media-server/LiveTvAccess_0.1.2.0.disabled
+sudo mv /opt/media-server/jellyfin/config/plugins/LiveTvAccess_0.1.3.0 /opt/media-server/LiveTvAccess_0.1.3.0.disabled
 docker compose start jellyfin
 ```
 

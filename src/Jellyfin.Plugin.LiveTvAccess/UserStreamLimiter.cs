@@ -14,6 +14,10 @@ namespace Jellyfin.Plugin.LiveTvAccess;
 /// uses the same stream, Jellyfin keeps it open after this user stops; then this user's stop report and sessions decide.
 /// Watching one channel on two devices shares one stream, so it counts once.
 /// </para>
+/// <para>
+/// A live item of a channel plugin (a Sports Hub game) opens no such stream: Jellyfin reads its URL directly. It counts
+/// while a response for it is being sent, shortly after each HLS request, and while the user's app reports playing it.
+/// </para>
 /// </summary>
 public class UserStreamLimiter
 {
@@ -21,6 +25,7 @@ public class UserStreamLimiter
     private readonly ISessionManager _sessionManager;
     private readonly object _lock = new();
     private readonly List<Use> _uses = [];
+    private readonly List<ItemUse> _items = [];
 
     /// <summary>
     /// Initializes a new instance of the <see cref="UserStreamLimiter"/> class.
@@ -39,6 +44,12 @@ public class UserStreamLimiter
     internal TimeSpan ReportGrace { get; set; } = TimeSpan.FromSeconds(30);
 
     /// <summary>
+    /// Gets or sets how recent an app's last playback report must be for a live channel item to count. Apps report
+    /// every few seconds; one that went away without a stop report should not block its user for long.
+    /// </summary>
+    internal TimeSpan CheckInLimit { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
     /// Reserves streams for a user before the request that opens or joins them runs. Reserving is atomic, so two
     /// simultaneous opens can't both pass. Every successful call must be followed by <see cref="Complete"/>.
     /// </summary>
@@ -52,7 +63,7 @@ public class UserStreamLimiter
         lock (_lock)
         {
             Prune();
-            if (enforce && _uses.Any(u => u.UserId == userId && !streamIds.Contains(u.StreamId, StringComparer.OrdinalIgnoreCase) && InUse(u)))
+            if (enforce && IsBusy(userId, streamIds, null))
             {
                 return null;
             }
@@ -127,12 +138,116 @@ public class UserStreamLimiter
         }
     }
 
+    /// <summary>
+    /// Counts a request that plays a live channel item. Checking and counting is atomic. Every successful call must be
+    /// followed by <see cref="EndItem"/>.
+    /// </summary>
+    /// <param name="userId">The user (empty for an API key).</param>
+    /// <param name="itemId">The item.</param>
+    /// <param name="enforce">Whether to refuse when the user already uses another stream.</param>
+    /// <returns>Whether the request may run.</returns>
+    public bool TryBeginItem(Guid userId, Guid itemId, bool enforce)
+    {
+        lock (_lock)
+        {
+            Prune();
+            if (enforce && IsBusy(userId, [], itemId))
+            {
+                return false;
+            }
+
+            var use = FindItem(userId, itemId);
+            if (use is null)
+            {
+                use = new ItemUse(userId, itemId);
+                _items.Add(use);
+            }
+
+            use.Active++;
+            use.Stopped = false;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Ends a request counted by <see cref="TryBeginItem"/>.
+    /// </summary>
+    /// <param name="userId">The user.</param>
+    /// <param name="itemId">The item.</param>
+    /// <param name="moreExpected">Whether the app will ask again soon (HLS), so the item counts a little longer.</param>
+    public void EndItem(Guid userId, Guid itemId, bool moreExpected)
+    {
+        lock (_lock)
+        {
+            if (FindItem(userId, itemId) is { } use)
+            {
+                use.Active--;
+                if (moreExpected && !use.Stopped)
+                {
+                    use.LastRequest = Environment.TickCount64;
+                }
+            }
+
+            Prune();
+        }
+    }
+
+    /// <summary>
+    /// Gets whether a user could not start a live channel item now, without counting anything.
+    /// </summary>
+    /// <param name="userId">The user.</param>
+    /// <param name="itemId">The item.</param>
+    /// <returns>Whether the user already uses another stream.</returns>
+    public bool IsBusyForItem(Guid userId, Guid itemId)
+    {
+        lock (_lock)
+        {
+            Prune();
+            return IsBusy(userId, [], itemId);
+        }
+    }
+
+    /// <summary>
+    /// Handles a user's "stopped" report for an item: it stops counting once its running responses end, unless another
+    /// of the user's devices is playing it.
+    /// </summary>
+    /// <param name="userId">The user.</param>
+    /// <param name="itemId">The item.</param>
+    public void ReleaseItem(Guid userId, Guid itemId)
+    {
+        lock (_lock)
+        {
+            if (FindItem(userId, itemId) is { } use)
+            {
+                use.Stopped = true;
+                use.LastRequest = null;
+            }
+
+            Prune();
+        }
+    }
+
+    private bool IsBusy(Guid userId, IReadOnlyCollection<string> exceptStreams, Guid? exceptItem)
+        => _uses.Any(u => u.UserId == userId && !exceptStreams.Contains(u.StreamId, StringComparer.OrdinalIgnoreCase) && InUse(u))
+            || _items.Any(u => u.UserId == userId && u.ItemId != exceptItem && InUse(u));
+
+    private ItemUse? FindItem(Guid userId, Guid itemId)
+        => _items.Find(u => u.UserId == userId && u.ItemId == itemId);
+
+    private bool InUse(ItemUse use)
+        => use.Active > 0
+            || (use.LastRequest is { } last && Environment.TickCount64 - last < (long)ReportGrace.TotalMilliseconds)
+            || _sessionManager.Sessions.Any(s => s.UserId == use.UserId
+                && s.NowPlayingItem?.Id == use.ItemId
+                && DateTime.UtcNow - s.LastPlaybackCheckIn < CheckInLimit);
+
     private Use? Find(Guid userId, string streamId)
         => _uses.Find(u => u.UserId == userId && string.Equals(u.StreamId, streamId, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>Drops uses whose stream Jellyfin has closed (or closed and opened again).</summary>
     private void Prune()
     {
+        _items.RemoveAll(u => !InUse(u));
         _uses.RemoveAll(u =>
         {
             if (u.Confirmed
@@ -160,6 +275,19 @@ public class UserStreamLimiter
 
     private static bool Plays(SessionInfo session, string streamId)
         => string.Equals(session.PlayState?.LiveStreamId, streamId, StringComparison.OrdinalIgnoreCase);
+
+    private sealed class ItemUse(Guid userId, Guid itemId)
+    {
+        public Guid UserId { get; } = userId;
+
+        public Guid ItemId { get; } = itemId;
+
+        public int Active { get; set; }
+
+        public bool Stopped { get; set; }
+
+        public long? LastRequest { get; set; }
+    }
 
     private sealed class Use(Guid userId, string streamId)
     {
