@@ -27,7 +27,7 @@ version is >= the plugin's `targetAbi`, and the two branches target different .N
 supported on 12.2 (Jellyfin may try to load it, but it was built against 10.11 APIs). Build from the branch that
 matches your server.
 
-> **Status: v0.1.0.** The plugin is pinned to Jellyfin 10.11.11 (see [Compatibility](#compatibility)). It has a
+> **Status: v0.1.1.** The plugin is pinned to Jellyfin 10.11.11 (see [Compatibility](#compatibility)). It has a
 > large automated test suite and a live acceptance script, but it has not yet been confirmed with real Android TV
 > and iOS clients (the plan is in [`docs/gate5-test-plan.md`](docs/gate5-test-plan.md)). Try it on a test server
 > first, and read [Known limitations / not yet verified](#known-limitations--not-yet-verified).
@@ -80,9 +80,9 @@ You build the plugin yourself; there is no plugin repository or prebuilt downloa
    scripts/package_release.sh
    ```
 
-   This creates `dist/LiveTvAccess_0.1.0.0/` (two DLLs and a `meta.json`) and `dist/LiveTvAccess_0.1.0.0.tar.gz`, and
+   This creates `dist/LiveTvAccess_0.1.1.0/` (two DLLs and a `meta.json`) and `dist/LiveTvAccess_0.1.1.0.tar.gz`, and
    prints SHA-256 sums.
-3. Copy the `LiveTvAccess_0.1.0.0` folder into your Jellyfin `plugins/` directory (for the Docker image, that is
+3. Copy the `LiveTvAccess_0.1.1.0` folder into your Jellyfin `plugins/` directory (for the Docker image, that is
    `/config/plugins/`, owned by the user Jellyfin runs as) and restart Jellyfin.
 4. In Jellyfin, for each M3U tuner under *Dashboard > Live TV*, set **Simultaneous stream limit** to `1`.
 5. Open *Dashboard > Plugins > LiveTvAccess* and configure it (below).

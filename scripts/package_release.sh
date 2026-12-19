@@ -1,10 +1,10 @@
 #!/bin/sh
 # Build the plugin and package it for a MANUAL production deploy (see docs/deploy.md).
-# Output: dist/LiveTvAccess_0.1.0.0/ and dist/LiveTvAccess_0.1.0.0.tar.gz. Touches nothing outside this project.
+# Output: dist/LiveTvAccess_0.1.1.0/ and dist/LiveTvAccess_0.1.1.0.tar.gz. Touches nothing outside this project.
 set -eu
 cd "$(dirname "$0")/.."
 
-VERSION=0.1.0.0
+VERSION=0.1.1.0
 NAME=LiveTvAccess
 DIR="${NAME}_${VERSION}"
 OUT=src/Jellyfin.Plugin.LiveTvAccess/bin/Release/net9.0
