@@ -125,7 +125,7 @@ public static class TargetCollector
                     AddString(text, isRouteIdentifier);
                     return;
                 case JsonElement json:
-                    WalkJson(json, depth);
+                    WalkJson(json, depth, name);
                     return;
                 case IDictionary dictionary:
                     foreach (DictionaryEntry entry in dictionary)
@@ -253,9 +253,9 @@ public static class TargetCollector
             }
         }
 
-        private void WalkJson(JsonElement json, int depth)
+        private void WalkJson(JsonElement json, int depth, string? name = null)
         {
-            if (--_budget < 0 || depth >= MaxDepth)
+            if (!Complete || depth >= MaxDepth || (json.ValueKind != JsonValueKind.String && --_budget < 0))
             {
                 Complete = false;
                 return;
@@ -264,19 +264,19 @@ public static class TargetCollector
             switch (json.ValueKind)
             {
                 case JsonValueKind.String:
-                    AddString(json.GetString() ?? string.Empty, false);
+                    Walk(json.GetString() ?? string.Empty, false, depth, name);
                     break;
                 case JsonValueKind.Array:
                     foreach (var item in json.EnumerateArray())
                     {
-                        WalkJson(item, depth + 1);
+                        WalkJson(item, depth + 1, name);
                     }
 
                     break;
                 case JsonValueKind.Object:
                     foreach (var property in json.EnumerateObject())
                     {
-                        WalkJson(property.Value, depth + 1);
+                        WalkJson(property.Value, depth + 1, property.Name);
                     }
 
                     break;

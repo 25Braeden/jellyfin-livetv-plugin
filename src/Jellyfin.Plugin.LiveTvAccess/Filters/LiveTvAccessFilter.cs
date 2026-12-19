@@ -70,7 +70,8 @@ public class LiveTvAccessFilter : IAsyncActionFilter
         // request naming a channel would otherwise stream it. They are treated as a caller with no user and no
         // Live TV access; only image requests and the server-internal buffer URLs pass through unchecked.
         var started = Stopwatch.GetTimestamp();
-        var caller = _access.GetCaller(context.HttpContext.User);
+        var principal = context.HttpContext.User;
+        var caller = principal.Identity?.IsAuthenticated == true ? _access.GetCaller(principal) : null;
         var effective = caller ?? AnonymousCaller;
         var action = context.ActionDescriptor as ControllerActionDescriptor;
 

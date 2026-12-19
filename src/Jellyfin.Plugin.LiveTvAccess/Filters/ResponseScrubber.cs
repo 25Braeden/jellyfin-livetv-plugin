@@ -61,14 +61,17 @@ public static class ResponseScrubber
     {
         ArgumentNullException.ThrowIfNull(arguments);
         exact = null;
-        if (controller == "Configuration" && action == "GetNamedConfiguration")
+        if (string.Equals(controller, "Configuration", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(action, "GetNamedConfiguration", StringComparison.OrdinalIgnoreCase))
         {
             var key = arguments.FirstOrDefault(a => string.Equals(a.Key, "key", StringComparison.OrdinalIgnoreCase)).Value as string;
             exact = typeof(LiveTvOptions);
             return string.Equals(key?.Trim(), "livetv", StringComparison.OrdinalIgnoreCase);
         }
 
-        return Health.EndpointContract.Requirements.Any(r => r.Returns is not null && r.Controller == controller && r.Action == action);
+        return Health.EndpointContract.Requirements.Any(r => r.Returns is not null
+            && string.Equals(r.Controller, controller, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(r.Action, action, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -130,7 +133,16 @@ public static class ResponseScrubber
             | Any(session.NowPlayingQueueFullItems, scrub);
 
     private static bool Item(BaseItemDto dto, bool scrub)
-        => Sources(dto.MediaSources, dto.Type is { } kind && _liveTvKinds.Contains(kind), scrub);
+    {
+        var isLiveTv = dto.Type is { } kind && _liveTvKinds.Contains(kind);
+        var found = isLiveTv && !string.IsNullOrEmpty(dto.Path);
+        if (scrub && found)
+        {
+            dto.Path = null;
+        }
+
+        return found | Sources(dto.MediaSources, isLiveTv, scrub);
+    }
 
     private static bool Sources(IEnumerable<MediaSourceInfo>? sources, bool inLiveTvItem, bool scrub)
         => sources?.Aggregate(false, (found, s) => Source(s, inLiveTvItem, scrub) | found) ?? false;
