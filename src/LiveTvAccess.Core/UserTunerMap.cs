@@ -5,33 +5,38 @@ using System.Linq;
 namespace LiveTvAccess.Core;
 
 /// <summary>
-/// Which tuner each user is assigned to. Users not in the map have no tuner.
+/// Which tuners each user is assigned to. Users not in the map have no tuner.
 /// </summary>
 public sealed class UserTunerMap
 {
-    private readonly Dictionary<Guid, string> _userToTuner;
+    private readonly Dictionary<Guid, IReadOnlyList<string>> _userToTuners;
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="UserTunerMap"/> class.
+    /// Initializes a new instance of the <see cref="UserTunerMap"/> class with one tuner per user.
     /// </summary>
     /// <param name="tunerKeys">All known tuner keys.</param>
     /// <param name="assignments">User id to tuner key. Every tuner key must be in <paramref name="tunerKeys"/>.</param>
     public UserTunerMap(IEnumerable<string> tunerKeys, IEnumerable<KeyValuePair<Guid, string>> assignments)
+        : this(tunerKeys, (assignments ?? throw new ArgumentNullException(nameof(assignments))).Select(a => (a.Key, (IReadOnlyList<string>)[a.Value])))
+    {
+    }
+
+    private UserTunerMap(IEnumerable<string> tunerKeys, IEnumerable<(Guid UserId, IReadOnlyList<string> TunerKeys)> assignments)
     {
         ArgumentNullException.ThrowIfNull(tunerKeys);
-        ArgumentNullException.ThrowIfNull(assignments);
 
         TunerKeys = tunerKeys.Select(TunerTags.NormalizeKey).Distinct(StringComparer.Ordinal).ToArray();
-        _userToTuner = new Dictionary<Guid, string>();
-        foreach (var (userId, tunerKey) in assignments)
+        _userToTuners = new Dictionary<Guid, IReadOnlyList<string>>();
+        foreach (var (userId, assigned) in assignments)
         {
-            var key = TunerTags.NormalizeKey(tunerKey);
-            if (!TunerKeys.Contains(key, StringComparer.Ordinal))
+            var keys = assigned.Select(TunerTags.NormalizeKey).Distinct(StringComparer.Ordinal).ToArray();
+            var unknown = keys.FirstOrDefault(k => !TunerKeys.Contains(k, StringComparer.Ordinal));
+            if (unknown is not null)
             {
-                throw new ArgumentException($"User {userId} is assigned to unknown tuner '{tunerKey}'.", nameof(assignments));
+                throw new ArgumentException($"User {userId} is assigned to unknown tuner '{unknown}'.", nameof(assignments));
             }
 
-            if (!_userToTuner.TryAdd(userId, key))
+            if (!_userToTuners.TryAdd(userId, keys))
             {
                 throw new ArgumentException($"User {userId} is assigned more than once.", nameof(assignments));
             }
@@ -46,28 +51,28 @@ public sealed class UserTunerMap
     /// <summary>
     /// Gets the number of users with a tuner.
     /// </summary>
-    public int AssignedUserCount => _userToTuner.Count;
+    public int AssignedUserCount => _userToTuners.Count;
 
     /// <summary>
     /// Gets how many users are assigned to a tuner.
     /// </summary>
     /// <param name="tunerKey">The tuner key.</param>
     /// <returns>The user count.</returns>
-    public int UserCountOf(string tunerKey) => _userToTuner.Values.Count(k => string.Equals(k, tunerKey, StringComparison.Ordinal));
+    public int UserCountOf(string tunerKey) => _userToTuners.Values.Count(keys => keys.Contains(tunerKey, StringComparer.Ordinal));
 
     /// <summary>
-    /// Gets the tuner key assigned to a user.
+    /// Gets the tuner keys assigned to a user.
     /// </summary>
     /// <param name="userId">The user id.</param>
-    /// <returns>The tuner key, or <c>null</c> if the user has no tuner.</returns>
-    public string? GetTuner(Guid userId)
+    /// <returns>The tuner keys; empty if the user has no tuner.</returns>
+    public IReadOnlyList<string> GetTuners(Guid userId)
     {
-        return _userToTuner.TryGetValue(userId, out var key) ? key : null;
+        return _userToTuners.TryGetValue(userId, out var keys) ? keys : [];
     }
 
     /// <summary>
-    /// Gets the tags to block for a user, including every tag the plugin has ever owned (history) except the user's
-    /// own tuner tag.
+    /// Gets the tags to block for a user, including every tag the plugin has ever owned (history) except those of
+    /// the user's own tuners.
     /// </summary>
     /// <param name="userId">The user.</param>
     /// <param name="ownedTags">The tags the plugin owns, history included.</param>
@@ -75,30 +80,31 @@ public sealed class UserTunerMap
     public IReadOnlyList<string> GetBlockedTags(Guid userId, IReadOnlySet<string> ownedTags)
     {
         ArgumentNullException.ThrowIfNull(ownedTags);
-        var own = GetTuner(userId) is { } key ? TunerTags.ForTuner(key) : null;
+        var own = GetTuners(userId).Select(TunerTags.ForTuner).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return GetBlockedTags(userId)
             .Concat(ownedTags)
-            .Where(t => !string.Equals(t, own, StringComparison.OrdinalIgnoreCase))
+            .Where(t => !own.Contains(t))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToArray();
     }
 
     /// <summary>
-    /// Gets the channel tags a user must not see: every tuner's tag except their own, plus
+    /// Gets the channel tags a user must not see: every tuner's tag except those of their own tuners, plus
     /// <see cref="TunerTags.Unassigned"/>. A user with no tuner gets every tuner's tag (deny by default).
     /// </summary>
     /// <param name="userId">The user id.</param>
     /// <returns>The blocked tags.</returns>
     public IReadOnlyList<string> GetBlockedTags(Guid userId)
     {
-        var own = GetTuner(userId);
-        return TunerKeys.Where(k => k != own).Select(TunerTags.ForTuner).Append(TunerTags.Unassigned).ToArray();
+        var own = GetTuners(userId);
+        return TunerKeys.Where(k => !own.Contains(k, StringComparer.Ordinal)).Select(TunerTags.ForTuner).Append(TunerTags.Unassigned).ToArray();
     }
 
     /// <summary>
     /// Builds a map from configured entries, skipping (with a warning) any entry that is null, has no user id,
-    /// names an invalid or unknown tuner, or conflicts with another entry for the same user. A bad entry never
-    /// affects other users.
+    /// or conflicts with another entry for the same user, and any invalid or unknown tuner in an entry. A bad entry
+    /// never affects other users. Several tuners for one user belong in one entry: separate entries that disagree are
+    /// ambiguous (names that resolve to the same account), so that user gets none.
     /// </summary>
     /// <param name="tunerKeys">All known tuner keys.</param>
     /// <param name="entries">The configured entries (may contain nulls).</param>
@@ -111,7 +117,7 @@ public sealed class UserTunerMap
         ArgumentNullException.ThrowIfNull(warn);
 
         var keys = tunerKeys.Select(TunerTags.NormalizeKey).Distinct(StringComparer.Ordinal).ToArray();
-        var byUser = new Dictionary<Guid, List<(string Key, string Label)>>();
+        var byUser = new Dictionary<Guid, List<(string[] Keys, string Label)>>();
         var index = 0;
         foreach (var entry in entries)
         {
@@ -129,48 +135,62 @@ public sealed class UserTunerMap
                 continue;
             }
 
-            string key;
-            try
+            var valid = new List<string>();
+            foreach (var configured in entry.TunerKeys.DefaultIfEmpty(null))
             {
-                key = TunerTags.NormalizeKey(entry.TunerKey!);
-            }
-            catch (ArgumentException)
-            {
-                warn($"user entry {label} has an invalid tuner key '{entry.TunerKey}'; skipped");
-                continue;
+                string key;
+                try
+                {
+                    key = TunerTags.NormalizeKey(configured!);
+                }
+                catch (ArgumentException)
+                {
+                    warn($"user entry {label} has an invalid tuner key '{configured}'; skipped");
+                    continue;
+                }
+
+                if (!keys.Contains(key, StringComparer.Ordinal))
+                {
+                    warn($"user entry {label} names unknown tuner '{key}'; skipped");
+                    continue;
+                }
+
+                if (!valid.Contains(key, StringComparer.Ordinal))
+                {
+                    valid.Add(key);
+                }
             }
 
-            if (!keys.Contains(key, StringComparer.Ordinal))
+            if (valid.Count == 0)
             {
-                warn($"user entry {label} names unknown tuner '{key}'; skipped");
                 continue;
             }
 
             if (!byUser.TryGetValue(entry.UserId, out var list))
             {
-                byUser[entry.UserId] = list = new List<(string Key, string Label)>();
+                byUser[entry.UserId] = list = new List<(string[] Keys, string Label)>();
             }
 
-            list.Add((key, label));
+            list.Add((valid.ToArray(), label));
         }
 
-        var assignments = new List<KeyValuePair<Guid, string>>();
+        var assignments = new List<(Guid UserId, IReadOnlyList<string> TunerKeys)>();
         foreach (var (userId, list) in byUser)
         {
-            var distinct = list.Select(e => e.Key).Distinct(StringComparer.Ordinal).ToArray();
+            var granted = list[0].Keys;
             var labels = string.Join(", ", list.Select(e => e.Label));
-            if (distinct.Length > 1)
+            if (list.Any(e => !granted.ToHashSet(StringComparer.Ordinal).SetEquals(e.Keys)))
             {
-                warn($"user {userId} ({labels}) is assigned to several tuners ({string.Join(", ", distinct)}); no tuner granted");
+                warn($"user {userId} ({labels}) has several entries with different tuners ({string.Join(", ", list.SelectMany(e => e.Keys).Distinct(StringComparer.Ordinal))}); no tuner granted. Put all of a user's tuners in one entry");
                 continue;
             }
 
             if (list.Count > 1)
             {
-                warn($"user {userId} ({labels}) is listed {list.Count} times for '{distinct[0]}'; using it once");
+                warn($"user {userId} ({labels}) is listed {list.Count} times for '{string.Join(", ", granted)}'; using it once");
             }
 
-            assignments.Add(new KeyValuePair<Guid, string>(userId, distinct[0]));
+            assignments.Add((userId, granted));
         }
 
         return new UserTunerMap(keys, assignments);

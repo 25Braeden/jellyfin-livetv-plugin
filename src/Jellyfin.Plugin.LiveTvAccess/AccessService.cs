@@ -31,6 +31,8 @@ public class AccessService
     /// <summary>Jellyfin's API-key claim type (Jellyfin.Api/Constants/InternalClaimTypes.cs:41).</summary>
     public const string IsApiKeyClaim = "Jellyfin-IsApiKey";
 
+    private const string SourceKey = "source:";
+
     private readonly ILibraryManager _libraryManager;
     private readonly IMediaSourceManager _mediaSourceManager;
     private readonly IUserManager _userManager;
@@ -381,7 +383,7 @@ public class AccessService
                     if (ProviderString.TrySplitLiveTvOpenToken(value.Text, out var channelText, out var source)
                         && !string.IsNullOrEmpty(source) && !string.Equals(source, channelText, StringComparison.OrdinalIgnoreCase))
                     {
-                        keys.Add("source:" + source);
+                        keys.Add(SourceKey + source);
                     }
                 }
 
@@ -390,7 +392,7 @@ public class AccessService
                     keys.Add("channel:" + channel.Id.ToString("N"));
                     if (JellyfinIds.M3uMediaSourceId(channel.ExternalId) is { } mediaSource)
                     {
-                        keys.Add("source:" + mediaSource);
+                        keys.Add(SourceKey + mediaSource);
                     }
                 }
             }
@@ -403,6 +405,17 @@ public class AccessService
 
         return keys;
     }
+
+    /// <summary>
+    /// Gets the live stream ids a request with these <see cref="OpeningKeys"/> can open.
+    /// </summary>
+    /// <param name="openingKeys">The opening keys.</param>
+    /// <returns>The live stream ids.</returns>
+    public static IReadOnlyCollection<string> StreamIdsOf(IEnumerable<string> openingKeys)
+        => openingKeys
+            .Where(k => k.StartsWith(SourceKey, StringComparison.Ordinal))
+            .Select(k => JellyfinIds.LiveTvStreamId(k[SourceKey.Length..]))
+            .ToArray();
 
     /// <summary>
     /// The tuner Jellyfin would actually use to serve this channel: an already-open, sharable stream of the same
@@ -581,7 +594,7 @@ public class AccessService
                 continue;
             }
 
-            entries.Add(e is null ? null : new UserTunerEntry(e.UserId, e.TunerKey, e.UserName));
+            entries.Add(e is null ? null : new UserTunerEntry(e.UserId, e.EffectiveTunerKeys(), e.UserName));
         }
 
         var map = UserTunerMap.FromEntries(catalog.Keys, entries, Warn);

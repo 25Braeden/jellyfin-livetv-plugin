@@ -48,6 +48,8 @@ class ReleasePackageTests(unittest.TestCase):
             (root / "scripts").mkdir()
             script = root / "scripts/package_release.sh"
             shutil.copyfile(ROOT / "scripts/package_release.sh", script)
+            (root / "assets").mkdir()
+            (root / "assets/livetvaccess.png").write_bytes(b"png")
             dlls = ("Jellyfin.Plugin.LiveTvAccess.dll", "LiveTvAccess.Core.dll")
             # Leave stale 10.11 build output present: packaging must never select it.
             for target in ("net9.0", framework):
@@ -63,7 +65,7 @@ class ReleasePackageTests(unittest.TestCase):
             env = dict(os.environ, DOTNET_ROOT=str(tools), GIT_DIR=str(ROOT / ".git"))
             subprocess.run(["sh", str(script)], cwd=root, env=env, check=True,
                            capture_output=True, text=True)
-            package = root / "dist/LiveTvAccess_0.1.0.0"
+            package = root / "dist/LiveTvAccess_0.1.2.0"
             manifest = json.loads((package / "meta.json").read_text())
             with self.subTest("targetAbi"):
                 self.assertEqual("12.2.0.0", manifest["targetAbi"])

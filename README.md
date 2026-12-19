@@ -1,6 +1,6 @@
 # LiveTvAccess: per-user Live TV tuners for Jellyfin
 
-A Jellyfin server plugin that gives each user their own Live TV tuner. It works with the official Jellyfin apps and
+A Jellyfin server plugin that gives each user their own Live TV tuner, or several. It works with the official Jellyfin apps and
 needs no client changes.
 
 Say you run one Jellyfin server with two M3U tuners (for example, two IPTV provider accounts):
@@ -10,7 +10,8 @@ Say you run one Jellyfin server with two M3U tuners (for example, two IPTV provi
 - **User C** has no Live TV at all. This uses Jellyfin's own "Allow Live TV access" setting, so the plugin does
   nothing for it.
 - Each user gets one clean channel list. Nobody sees duplicates from the other tuner.
-- A user can't run two Live TV streams at once, so nobody can use both tuners.
+- A user can have several tuners, and then sees the channels of all of them.
+- A user can't run two Live TV streams at once, whatever tuners they have (a setting, on by default).
 - Admins are never restricted.
 
 > **This branch (`jellyfin-12.2`) is for Jellyfin 12.2.** For Jellyfin 10.11.11, use the
@@ -44,9 +45,10 @@ Jellyfin has no per-user tuner setting, so the plugin builds one from Jellyfin's
    channel, program, live stream or open token, including streaming and legacy HLS routes. Anything the plugin can't
    positively match to the caller's tuner is refused (403), so a hand-built request can't reach another tuner's
    stream. Responses are also scrubbed so non-admins don't see tuner URLs or provider credentials.
-4. **One stream per user.** Each user owns one tuner, and you set that tuner's *simultaneous stream limit* to 1 in
-   Jellyfin. A second stream gets HTTP 409 with "Your tuner is busy with another live stream". The same channel on
-   two of the user's devices shares one stream.
+4. **One stream per user.** With *Limit each user to one live stream at a time* (on by default), the plugin tracks
+   which open streams each non-admin user is using, across all tuners, and refuses a second one with HTTP 409. The same
+   channel on two of the user's devices shares one stream and counts once. Jellyfin's own *simultaneous stream limit*
+   per tuner still applies too.
 5. **Fails closed.** An unconfigured plugin, or one that detects a different Jellyfin version, denies Live TV to
    non-admins until fixed. Admins and library playback (movies, music) are unaffected.
 
@@ -81,11 +83,12 @@ You build the plugin yourself; there is no plugin repository or prebuilt downloa
    scripts/package_release.sh
    ```
 
-   This creates `dist/LiveTvAccess_0.1.0.0/` (two DLLs and a `meta.json`) and `dist/LiveTvAccess_0.1.0.0.tar.gz`, and
+   This creates `dist/LiveTvAccess_0.1.2.0/` (two DLLs and a `meta.json`) and `dist/LiveTvAccess_0.1.2.0.tar.gz`, and
    prints SHA-256 sums.
-3. Copy the `LiveTvAccess_0.1.0.0` folder into your Jellyfin `plugins/` directory (for the Docker image, that is
+3. Copy the `LiveTvAccess_0.1.2.0` folder into your Jellyfin `plugins/` directory (for the Docker image, that is
    `/config/plugins/`, owned by the user Jellyfin runs as) and restart Jellyfin.
-4. In Jellyfin, for each M3U tuner under *Dashboard > Live TV*, set **Simultaneous stream limit** to `1`.
+4. In Jellyfin, for each M3U tuner under *Dashboard > Live TV*, set **Simultaneous stream limit** to at least `1`, and
+   to no more than your provider allows. (`0`, unlimited, lets apps play without Jellyfin opening a counted stream.)
 5. Open *Dashboard > Plugins > LiveTvAccess* and configure it (below).
 
 [`docs/deploy.md`](docs/deploy.md) is a full step-by-step runbook (pre-flight checklist, config pre-seeding so
@@ -98,8 +101,12 @@ On the plugin's settings page:
 
 - **Tuners:** give each tuner a key (`a-z`, `0-9`, `-`; `unassigned` is reserved) and its M3U path or URL, which
   must match the one in Jellyfin's Live TV settings exactly.
-- **Users:** map each user to one tuner key. Users with no entry get no Live TV.
+- **Users:** tick one or more tuners for each user. Users with no entry get no Live TV.
+- **Limit each user to one live stream at a time:** on by default. An account shared by a household counts as one user.
 - **Status:** shows the self-check result, per-tuner channel counts, and a "Run check now" button.
+
+**Adding a tuner later:** add it in Jellyfin, let *Refresh Guide* finish so its channels exist, and only then add it
+here. A configured tuner without channels fails the self-check, which denies Live TV to every non-admin.
 
 Changes apply without a restart. After changing a tuner URL or playlist, run *Scheduled Tasks > Refresh Guide*.
 
@@ -114,6 +121,9 @@ Before you go live:
   control.
 
 ## Known limitations / not yet verified
+
+- **The stream limit while a channel is being recorded.** If a user watches a channel that Jellyfin is also recording,
+  the stream stays open after they stop, and counts for them until the recording ends.
 
 **What this is, security-wise.** The plugin is a default-deny request filter plus Jellyfin's own tag-based
 visibility (*Block items with tags*). It has been reviewed and has extensive automated and live tests, but it has not

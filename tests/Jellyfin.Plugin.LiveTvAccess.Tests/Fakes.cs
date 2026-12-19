@@ -240,6 +240,10 @@ public sealed class World
             _ => null,
         };
         Access = new AccessService(library, mediaSources, users, config, transcodes, NullLogger<AccessService>.Instance);
+        var (sessions, sessionsFake) = Fake<MediaBrowser.Controller.Session.ISessionManager>.Create();
+        sessionsFake.Handlers["get_Sessions"] = _ => Sessions.ToList();
+        SessionManager = sessions;
+        Streams = new UserStreamLimiter(mediaSources, sessions);
         SetConfig(DefaultConfig());
     }
 
@@ -265,6 +269,12 @@ public sealed class World
     public IUserManager UserManager { get; }
 
     public AccessService Access { get; }
+
+    public UserStreamLimiter Streams { get; }
+
+    public MediaBrowser.Controller.Session.ISessionManager SessionManager { get; }
+
+    public List<MediaBrowser.Controller.Session.SessionInfo> Sessions { get; } = new();
 
     public Action<Guid>? OnGetItemById { get; set; }
 
@@ -492,7 +502,7 @@ public sealed class World
     /// <summary>Runs the filter as a controller action whose action returns <paramref name="result"/>; returns the final result.</summary>
     public async Task<IActionResult?> RunWithResult(ClaimsPrincipal principal, string controller, string action, IActionResult result, IDictionary<string, object?>? arguments = null)
     {
-        var filter = new Filters.LiveTvAccessFilter(Access, Signals, Health, NullLogger<Filters.LiveTvAccessFilter>.Instance);
+        var filter = new Filters.LiveTvAccessFilter(Access, Streams, Signals, Health, NullLogger<Filters.LiveTvAccessFilter>.Instance);
         var context = Context(principal, arguments ?? new Dictionary<string, object?>(), "GET", null, controller, action);
         ActionExecutedContext? executed = null;
         await filter.OnActionExecutionAsync(context, () =>
@@ -512,7 +522,7 @@ public sealed class World
         string? template = null,
         params string[] routeArgs)
     {
-        var filter = new Filters.LiveTvAccessFilter(Access, Signals, Health, NullLogger<Filters.LiveTvAccessFilter>.Instance);
+        var filter = new Filters.LiveTvAccessFilter(Access, Streams, Signals, Health, NullLogger<Filters.LiveTvAccessFilter>.Instance);
         var context = Context(principal, arguments, method, template, controller, action, routeArgs);
         var ran = false;
         await filter.OnActionExecutionAsync(context, () =>

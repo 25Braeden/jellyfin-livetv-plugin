@@ -38,7 +38,7 @@ public sealed class ReviewFinalOpeningLockTests : IDisposable
         }
 
         var context = World.Context(who, args, "POST", null, controller, action, "itemId");
-        var filter = new LiveTvAccessFilter(w.Access, w.Signals, w.Health, NullLogger<LiveTvAccessFilter>.Instance);
+        var filter = new LiveTvAccessFilter(w.Access, w.Streams, w.Signals, w.Health, NullLogger<LiveTvAccessFilter>.Instance);
         var ran = false;
         await filter.OnActionExecutionAsync(context, async () =>
         {

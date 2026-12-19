@@ -68,7 +68,9 @@ public class Fix5eTests
         var job = w.AddJob(World.Tuner1StreamId);
         Assert.Equal(403, (await Stream(w, a, "Videos", "GetVideoStream", ("itemId", w.Tuner1Channel.Id), ("static", true), ("playSessionId", job))).Status);
 
-        // Not static: the transcoder opens (and counts) the stream.
+        // Not static: the transcoder opens (and counts) the stream. (The fixture's stream id isn't this channel's, so it
+        // would be a second stream for A: close it first.)
+        w.LiveStreams.Remove(World.Tuner1StreamId);
         Assert.Null((await Stream(w, a, "Videos", "GetVideoStream", ("itemId", w.Tuner1Channel.Id), ("static", false))).Status);
         Assert.Null((await Stream(w, a, "Videos", "GetVideoStream", ("itemId", w.Tuner1Channel.Id))).Status);
         Assert.Null((await Stream(w, a, "DynamicHls", "GetMasterHlsVideoPlaylist", ("itemId", w.Tuner1Channel.Id), ("videoCodec", "copy"))).Status);

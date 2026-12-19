@@ -5,7 +5,7 @@
     <title>LiveTvAccess</title>
 </head>
 <body>
-    <div id="LiveTvAccessConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select">
+    <div id="LiveTvAccessConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-select,emby-checkbox">
         <style>
             #LiveTvAccessConfigPage .ltva-row { display: flex; flex-wrap: wrap; gap: 0.75em; align-items: flex-end; margin-bottom: 0.5em; }
             #LiveTvAccessConfigPage .ltva-row .inputContainer,
@@ -20,13 +20,14 @@
             #LiveTvAccessConfigPage .ltva-problem { color: #ef5350; }
             #LiveTvAccessConfigPage .ltva-warning { color: #ffb74d; }
             #LiveTvAccessConfigPage .ltva-muted { opacity: 0.7; }
+            #LiveTvAccessConfigPage .ltva-user-tuners { display: flex; flex-wrap: wrap; gap: 0.3em 1.5em; padding: 0.5em 0; }
             #LiveTvAccessConfigPage .ltva-section { margin-bottom: 2em; }
         </style>
         <div data-role="content">
             <div class="content-primary">
                 <h2 class="sectionTitle">LiveTvAccess</h2>
                 <p class="fieldDescription">
-                    Each user gets the channels of one tuner. Admins are not restricted. Users without a tuner get no
+                    Each user gets the channels of the tuners you tick for them. Admins are not restricted. Users without a tuner get no
                     Live TV; to hide Live TV entirely, turn off "Allow Live TV access" in the user's settings.
                 </p>
 
@@ -75,11 +76,21 @@
 
                     <div class="ltva-section">
                         <h3>Users</h3>
-                        <p class="fieldDescription">One tuner per user. Users not listed here get no Live TV.</p>
+                        <p class="fieldDescription">Tick one or more tuners for each user. Users not listed here get no Live TV.</p>
                         <div id="ltvaUsers"></div>
                         <button is="emby-button" type="button" id="ltvaAddUser" class="emby-button">
                             <span>Add user</span>
                         </button>
+                        <div class="checkboxContainer checkboxContainer-withDescription">
+                            <label class="emby-checkbox-label">
+                                <input is="emby-checkbox" type="checkbox" id="ltvaLimitStreams">
+                                <span>Limit each user to one live stream at a time</span>
+                            </label>
+                            <div class="fieldDescription checkboxFieldDescription">
+                                Counts all tuners together. The same channel on two devices is one stream. Admins are not
+                                limited.
+                            </div>
+                        </div>
                     </div>
 
                     <ul id="ltvaErrors" class="ltva-problem"></ul>
@@ -157,24 +168,39 @@
                     $('#ltvaTuners').appendChild(row);
                 }
 
-                function fillTunerSelect(select, selected) {
-                    var current = selected !== undefined ? selected : select.value;
-                    clear(select);
-                    select.appendChild(el('option', { value: '' }, '(choose a tuner)'));
+                function tickedTuners(box) {
+                    return Array.prototype.filter.call(box.querySelectorAll('input'), function (input) {
+                        return input.checked;
+                    }).map(function (input) { return input.value; });
+                }
+
+                // A ticked tuner that no longer exists stays visible, so saving reports it instead of dropping it.
+                function fillTunerChoices(box, ticked) {
+                    clear(box);
                     var keys = tunerKeys();
-                    if (current && keys.indexOf(current) < 0) {
-                        keys = keys.concat([current]);
-                    }
-                    keys.forEach(function (key) {
-                        select.appendChild(el('option', { value: key }, key));
+                    keys.concat(ticked.filter(function (key) { return keys.indexOf(key) < 0; })).forEach(function (key) {
+                        var label = el('label');
+                        label.appendChild(el('input', { type: 'checkbox', value: key, checked: ticked.indexOf(key) >= 0 }));
+                        label.appendChild(el('span', {}, ' ' + key));
+                        box.appendChild(label);
                     });
-                    select.value = current || '';
+                    if (!box.firstChild) {
+                        box.appendChild(el('span', { className: 'ltva-muted' }, 'Add a tuner above first.'));
+                    }
                 }
 
                 function refreshTunerChoices() {
-                    page.querySelectorAll('.ltva-user-tuner').forEach(function (select) {
-                        fillTunerSelect(select);
+                    page.querySelectorAll('.ltva-user-tuners').forEach(function (box) {
+                        fillTunerChoices(box, tickedTuners(box));
                     });
+                }
+
+                // Entries saved before 0.1.2 only have TunerKey.
+                function savedTuners(entry) {
+                    var keys = (entry && entry.TunerKeys) || [];
+                    return (keys.length ? keys : [(entry && entry.TunerKey) || '']).map(function (key) {
+                        return key.trim().toLowerCase();
+                    }).filter(function (key) { return key.length > 0; });
                 }
 
                 function addUserRow(entry) {
@@ -196,10 +222,10 @@
                         })[0];
                         user.value = match ? match.Id : entry.UserId;
                     }
-                    var tuner = el('select', { className: 'emby-select ltva-user-tuner', is: 'emby-select' });
-                    fillTunerSelect(tuner, (entry && entry.TunerKey) || '');
+                    var tuners = el('div', { className: 'ltva-user-tuners' });
+                    fillTunerChoices(tuners, savedTuners(entry));
                     row.appendChild(field('User', user, false));
-                    row.appendChild(field('Tuner', tuner, false));
+                    row.appendChild(field('Tuners', tuners, true));
                     row.appendChild(removeButton(row));
                     $('#ltvaUsers').appendChild(row);
                 }
@@ -235,8 +261,8 @@
                     page.querySelectorAll('.ltva-user').forEach(function (row) {
                         var select = row.querySelector('.ltva-user-id');
                         var id = select.value;
-                        var tunerKey = row.querySelector('.ltva-user-tuner').value;
-                        if (!id && !tunerKey) {
+                        var ticked = tickedTuners(row.querySelector('.ltva-user-tuners'));
+                        if (!id && !ticked.length) {
                             return;
                         }
                         var name = select.options[select.selectedIndex] ? select.options[select.selectedIndex].textContent : '';
@@ -244,14 +270,19 @@
                             errors.push('Choose a user for every row.');
                             return;
                         }
-                        if (!tunerKey || !tuners.some(function (t) { return t.Key === tunerKey; })) {
-                            errors.push('Choose one of the tuners above for ' + name + '.');
+                        if (!ticked.length) {
+                            errors.push('Tick at least one tuner for ' + name + '.');
                         }
+                        ticked.forEach(function (key) {
+                            if (!tuners.some(function (t) { return t.Key === key; })) {
+                                errors.push('Tuner "' + key + '" of ' + name + ' is not in the list above.');
+                            }
+                        });
                         if (users.some(function (u) { return u.UserId === id; })) {
                             errors.push(name + ' is listed twice.');
                         }
                         var user = allUsers.filter(function (u) { return u.Id === id; })[0];
-                        users.push({ UserId: id, UserName: user ? user.Name : '', TunerKey: tunerKey });
+                        users.push({ UserId: id, UserName: user ? user.Name : '', TunerKey: ticked[0] || '', TunerKeys: ticked });
                     });
 
                     return { tuners: tuners, users: users, errors: errors };
@@ -333,6 +364,7 @@
                         (config.Tuners || []).forEach(addTunerRow);
                         clear($('#ltvaUsers'));
                         (config.Users || []).forEach(addUserRow);
+                        $('#ltvaLimitStreams').checked = config.LimitUsersToOneStream !== false;
                         showErrors([]);
                         Dashboard.hideLoadingMsg();
                         loadStatus(false);
@@ -367,6 +399,7 @@
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
                         config.Tuners = form.tuners;
                         config.Users = form.users;
+                        config.LimitUsersToOneStream = $('#ltvaLimitStreams').checked;
                         return ApiClient.updatePluginConfiguration(pluginId, config);
                     }).then(function (result) {
                         Dashboard.processPluginConfigurationUpdateResult(result);

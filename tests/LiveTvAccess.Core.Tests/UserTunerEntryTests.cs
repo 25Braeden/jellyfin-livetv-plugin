@@ -21,8 +21,8 @@ public class UserTunerEntryTests
     public void ValidEntries_AreMapped_WithoutWarnings()
     {
         var (map, warnings) = Build(new(UserA, "tuner1", "A"), new(UserB, "TUNER2", "B"));
-        Assert.Equal("tuner1", map.GetTuner(UserA));
-        Assert.Equal("tuner2", map.GetTuner(UserB));
+        Assert.Equal(["tuner1"], map.GetTuners(UserA));
+        Assert.Equal(["tuner2"], map.GetTuners(UserB));
         Assert.Empty(warnings);
     }
 
@@ -30,7 +30,7 @@ public class UserTunerEntryTests
     public void NullEntry_IsSkipped_OthersKeepAccess()
     {
         var (map, warnings) = Build(null, new(UserB, "tuner2", "B"));
-        Assert.Equal("tuner2", map.GetTuner(UserB));
+        Assert.Equal(["tuner2"], map.GetTuners(UserB));
         Assert.Single(warnings);
     }
 
@@ -38,7 +38,7 @@ public class UserTunerEntryTests
     public void EntryWithoutUserId_IsSkipped_OthersKeepAccess()
     {
         var (map, warnings) = Build(new(Guid.Empty, "tuner1", "ghost"), new(UserB, "tuner2", "B"));
-        Assert.Equal("tuner2", map.GetTuner(UserB));
+        Assert.Equal(["tuner2"], map.GetTuners(UserB));
         Assert.Contains(warnings, w => w.Contains("ghost", StringComparison.Ordinal));
     }
 
@@ -49,8 +49,8 @@ public class UserTunerEntryTests
     public void EntryWithUnknownOrInvalidTuner_IsSkipped_OthersKeepAccess(string? key)
     {
         var (map, warnings) = Build(new(UserA, key, "A"), new(UserB, "tuner2", "B"));
-        Assert.Null(map.GetTuner(UserA));
-        Assert.Equal("tuner2", map.GetTuner(UserB));
+        Assert.Empty(map.GetTuners(UserA));
+        Assert.Equal(["tuner2"], map.GetTuners(UserB));
         Assert.Single(warnings);
     }
 
@@ -58,8 +58,8 @@ public class UserTunerEntryTests
     public void DuplicateEntriesForSameTuner_AreMergedWithWarning()
     {
         var (map, warnings) = Build(new(UserA, "tuner1", "A"), new(UserA, "Tuner1", "a"), new(UserB, "tuner2", "B"));
-        Assert.Equal("tuner1", map.GetTuner(UserA));
-        Assert.Equal("tuner2", map.GetTuner(UserB));
+        Assert.Equal(["tuner1"], map.GetTuners(UserA));
+        Assert.Equal(["tuner2"], map.GetTuners(UserB));
         Assert.Single(warnings);
     }
 
@@ -67,8 +67,8 @@ public class UserTunerEntryTests
     public void ConflictingEntriesForOneUser_DenyThatUserOnly()
     {
         var (map, warnings) = Build(new(UserA, "tuner1", "A"), new(UserA, "tuner2", "a"), new(UserB, "tuner2", "B"));
-        Assert.Null(map.GetTuner(UserA));
-        Assert.Equal("tuner2", map.GetTuner(UserB));
+        Assert.Empty(map.GetTuners(UserA));
+        Assert.Equal(["tuner2"], map.GetTuners(UserB));
         Assert.Single(warnings);
     }
 }

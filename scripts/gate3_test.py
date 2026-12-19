@@ -13,6 +13,7 @@ Reads JELLYFIN_API_KEY from .env; never prints it.
 
 import datetime as dt
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -31,6 +32,8 @@ PLUGIN_ID = "4d5aa36c91644f4dba7f0fa6c25bfd28"
 CONFIG = {
     "Tuners": [{"Key": k, "Url": url} for k, url in n.TUNERS.items()],
     "Users": [{"UserName": "A", "TunerKey": "tuner1"}, {"UserName": "B", "TunerKey": "tuner2"}],
+    # LIVETV_STREAM_LIMIT=off runs everything without the per-user limit (Jellyfin's per-tuner limit only).
+    "LimitUsersToOneStream": os.environ.get("LIVETV_STREAM_LIMIT", "on") != "off",
 }
 TUNER2_M3U = n.tuner_file("tuner2")
 # The plugin's one generic denial message (Core AccessPolicy.DeniedMessage).
@@ -266,7 +269,8 @@ def main():
     st2, ms2, ps2 = n.open_channel(s2, a_uid, live)
     check("A same channel from 2 sessions shares one stream", ps1 and ps2 and ms1["LiveStreamId"] == ms2["LiveStreamId"])
     r = s1.post(f"/Items/{news}/PlaybackInfo", {"UserId": a_uid, "AutoOpenLiveStream": True}, userId=a_uid)
-    check("A second channel while busy = 409 'tuner busy' (not 500)", r[0] == 409 and "busy" in text(r), f"HTTP {r[0]}: {text(r)}")
+    check("A second channel while busy = 409 (not 500)",
+          r[0] == 409 and ("already watching" if CONFIG["LimitUsersToOneStream"] else "busy") in text(r), f"HTTP {r[0]}: {text(r)}")
     for api, ms, ps in ((s1, ms1, ps1), (s2, ms2, ps2)):
         if ps:
             stop(api, ms, ps, live)

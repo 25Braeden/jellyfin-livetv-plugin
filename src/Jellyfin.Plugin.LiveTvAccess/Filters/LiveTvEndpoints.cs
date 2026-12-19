@@ -152,9 +152,61 @@ public static class LiveTvEndpoints
     public static bool UsesOpenStream(Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor? action, IDictionary<string, object?> arguments)
     {
         ArgumentNullException.ThrowIfNull(arguments);
-        return action?.ControllerName is "Videos" or "Audio" or "DynamicHls"
-            && StaticStreamRequest.EffectiveLiveStreamId(Argument(arguments, "liveStreamId") as string, Argument(arguments, "params") as string) is not null;
+        return JoinedLiveStreamId(action, arguments) is not null;
     }
+
+    /// <summary>
+    /// Gets the already-open live stream a streaming request uses (see <see cref="UsesOpenStream"/>).
+    /// </summary>
+    /// <param name="action">The action, if it is a controller action.</param>
+    /// <param name="arguments">The action arguments.</param>
+    /// <returns>The live stream id, or <c>null</c>.</returns>
+    public static string? JoinedLiveStreamId(Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor? action, IDictionary<string, object?> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return action?.ControllerName is "Videos" or "Audio" or "DynamicHls"
+            ? StaticStreamRequest.EffectiveLiveStreamId(Argument(arguments, "liveStreamId") as string, Argument(arguments, "params") as string)
+            : null;
+    }
+
+    /// <summary>
+    /// Gets whether an <see cref="IsOpening"/> request really opens its channel's stream. MediaInfo only does for
+    /// OpenLiveStream, and for PlaybackInfo with AutoOpenLiveStream (query, else body: MediaInfoController.cs:160, :220).
+    /// </summary>
+    /// <param name="action">The action, if it is a controller action.</param>
+    /// <param name="arguments">The action arguments.</param>
+    /// <returns><c>true</c> if it opens a stream.</returns>
+    public static bool OpensNow(Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor? action, IDictionary<string, object?> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        if (!IsOpening(action))
+        {
+            return false;
+        }
+
+        return action!.ControllerName != "MediaInfo"
+            || action.ActionName == "OpenLiveStream"
+            || ((Argument(arguments, "autoOpenLiveStream") ?? BodyValue(arguments, "AutoOpenLiveStream")) as bool? ?? false);
+    }
+
+    /// <summary>
+    /// Gets the live stream a "stopped" or "close" report names (PlaystateController.cs:247-262, :445-503,
+    /// MediaInfoController.cs:317), or <c>null</c> for any other request.
+    /// </summary>
+    /// <param name="action">The action, if it is a controller action.</param>
+    /// <param name="arguments">The action arguments.</param>
+    /// <returns>The live stream id, or <c>null</c>.</returns>
+    public static string? StoppedLiveStreamId(Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor? action, IDictionary<string, object?> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        return (action?.ControllerName, action?.ActionName) is
+            ("Playstate", "ReportPlaybackStopped" or "OnPlaybackStopped" or "OnPlaybackStoppedLegacy") or ("MediaInfo", "CloseLiveStream")
+            ? (Argument(arguments, "liveStreamId") ?? BodyValue(arguments, "LiveStreamId")) as string
+            : null;
+    }
+
+    private static object? BodyValue(IDictionary<string, object?> arguments, string property)
+        => arguments.Values.Select(v => v?.GetType().GetProperty(property)?.GetValue(v)).FirstOrDefault(v => v is not null);
 
     private static object? Argument(IDictionary<string, object?> arguments, string name)
         => arguments.FirstOrDefault(a => string.Equals(a.Key, name, StringComparison.OrdinalIgnoreCase)).Value;

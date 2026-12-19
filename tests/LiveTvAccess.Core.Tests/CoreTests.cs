@@ -51,7 +51,7 @@ public class CoreTests
     [Fact]
     public void GetBlockedTags_UnassignedUserIsDeniedEverything()
     {
-        Assert.Null(Map().GetTuner(UserC));
+        Assert.Empty(Map().GetTuners(UserC));
         Assert.Equal(["livetv-tuner1", "livetv-tuner2", "livetv-unassigned"], Map().GetBlockedTags(UserC));
     }
 

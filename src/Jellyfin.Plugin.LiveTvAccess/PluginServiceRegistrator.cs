@@ -20,6 +20,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
     {
         serviceCollection.AddHostedService<StartupLogService>();
         serviceCollection.AddSingleton<AccessService>();
+        serviceCollection.AddSingleton<UserStreamLimiter>();
         // One worker instance: hosted (start/stop) and injectable as ISyncSignals (filter, event consumers).
         serviceCollection.AddSingleton<TagSyncService>();
         serviceCollection.AddSingleton<ISyncSignals>(sp => sp.GetRequiredService<TagSyncService>());

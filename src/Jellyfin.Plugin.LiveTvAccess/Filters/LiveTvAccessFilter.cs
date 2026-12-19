@@ -23,19 +23,23 @@ namespace Jellyfin.Plugin.LiveTvAccess.Filters;
 /// native Live TV permission, after the first sync. Everything else there is denied.</item>
 /// <item>Any action anywhere: every identifier in its arguments (route, query, header, and every nested property
 /// of body objects of any type) is resolved. Live TV channels, programs and tuner streams must be on the user's
-/// tuner; recordings are denied; route content identifiers and token/stream-shaped values must resolve.</item>
+/// tuners; recordings are denied; route content identifiers and token/stream-shaped values must resolve.</item>
 /// <item>LiveStreams/Open and LiveStreams/Close must name a resolvable target.</item>
 /// </list>
 /// This also covers the streaming endpoints, which look items up without a user and can open a tuner themselves
 /// (Jellyfin.Api/Helpers/StreamingHelpers.cs:111-130, MediaBrowser.MediaEncoding/Transcoding/TranscodeManager.cs:662-669).
-/// Every denial returns the same 403 text. Tuner-limit exceptions become a clean 409.
+/// Every denial returns the same 403 text. Tuner-limit exceptions, and a second stream while users are limited to one
+/// (<see cref="UserStreamLimiter"/>), become a clean 409.
 /// </summary>
 public class LiveTvAccessFilter : IAsyncActionFilter
 {
+    private const string SecondStreamMessage = "You're already watching another live channel. Stop it and try again.";
+
     private static readonly Caller AnonymousCaller = new(Guid.Empty, IsApiKey: false, IsAdministrator: false, HasLiveTvAccess: false);
     private static long _requestsChecked;
 
     private readonly AccessService _access;
+    private readonly UserStreamLimiter _streams;
     private readonly ISyncSignals _sync;
     private readonly Health.ISelfCheck _health;
     private readonly ILogger<LiveTvAccessFilter> _logger;
@@ -44,12 +48,14 @@ public class LiveTvAccessFilter : IAsyncActionFilter
     /// Initializes a new instance of the <see cref="LiveTvAccessFilter"/> class.
     /// </summary>
     /// <param name="access">The access service.</param>
+    /// <param name="streams">The per-user stream tracking.</param>
     /// <param name="sync">The tag-sync worker (readiness, re-sync requests).</param>
     /// <param name="health">The self-check (while it isn't healthy, protected operations are denied).</param>
     /// <param name="logger">Instance of the <see cref="ILogger{LiveTvAccessFilter}"/> interface.</param>
-    public LiveTvAccessFilter(AccessService access, ISyncSignals sync, Health.ISelfCheck health, ILogger<LiveTvAccessFilter> logger)
+    public LiveTvAccessFilter(AccessService access, UserStreamLimiter streams, ISyncSignals sync, Health.ISelfCheck health, ILogger<LiveTvAccessFilter> logger)
     {
         _access = access;
+        _streams = streams;
         _sync = sync;
         _health = health;
         _logger = logger;
@@ -76,7 +82,7 @@ public class LiveTvAccessFilter : IAsyncActionFilter
 
         // Opening a channel: hold the channel's and its media source's lock across the tuner check and the open
         // (final review Q4). Admins take it too: their open can race a user's check.
-        var (admitted, openingLock) = await AcquireOpeningLockAsync(context, action, effective).ConfigureAwait(false);
+        var (admitted, openingLock, openingKeys) = await AcquireOpeningLockAsync(context, action, effective).ConfigureAwait(false);
         if (!admitted)
         {
             return;
@@ -84,7 +90,7 @@ public class LiveTvAccessFilter : IAsyncActionFilter
 
         try
         {
-            await ExecuteAsync(context, next, caller, effective, action, started).ConfigureAwait(false);
+            await ExecuteAsync(context, next, caller, effective, action, openingKeys, started).ConfigureAwait(false);
         }
         finally
         {
@@ -98,6 +104,7 @@ public class LiveTvAccessFilter : IAsyncActionFilter
         Caller? caller,
         Caller effective,
         ControllerActionDescriptor? action,
+        IReadOnlyCollection<string> openingKeys,
         long started)
     {
         if (LiveTvEndpoints.IsBuffer(action))
@@ -114,7 +121,29 @@ public class LiveTvAccessFilter : IAsyncActionFilter
             return;
         }
 
-        var executed = await next().ConfigureAwait(false);
+        if (!TryReserveStreams(context, action, effective, openingKeys, out var reservation))
+        {
+            return;
+        }
+
+        ActionExecutedContext? executed = null;
+        try
+        {
+            executed = await next().ConfigureAwait(false);
+        }
+        finally
+        {
+            if (reservation is not null)
+            {
+                _streams.Complete(reservation, executed is not null && Succeeded(executed));
+            }
+        }
+
+        if (LiveTvEndpoints.StoppedLiveStreamId(action, context.ActionArguments) is { } stopped)
+        {
+            _streams.Release(effective.UserId, stopped);
+        }
+
         if (!AccessPolicy.IsExempt(effective) && !HideUpstreamUrls(context, executed, effective))
         {
             return;
@@ -144,9 +173,9 @@ public class LiveTvAccessFilter : IAsyncActionFilter
     /// <summary>
     /// Takes the opening lock for a request that can open a Live TV stream: an opening action without a live stream
     /// id (with one, Jellyfin uses that open stream and opens nothing, TranscodeManager.cs:663-664), naming a channel,
-    /// program or open token. Returns <c>(false, null)</c> after setting a 403 if the wait timed out.
+    /// program or open token. Returns the lock and its keys, or not admitted after setting a 403 if the wait timed out.
     /// </summary>
-    private async Task<(bool Admitted, IDisposable? Lock)> AcquireOpeningLockAsync(ActionExecutingContext context, ControllerActionDescriptor? action, Caller caller)
+    private async Task<(bool Admitted, IDisposable? Lock, IReadOnlyCollection<string> Keys)> AcquireOpeningLockAsync(ActionExecutingContext context, ControllerActionDescriptor? action, Caller caller)
     {
         if (!LiveTvEndpoints.IsOpening(action)
             || LiveTvEndpoints.UsesOpenStream(action, context.ActionArguments)
@@ -154,19 +183,19 @@ public class LiveTvAccessFilter : IAsyncActionFilter
             || values.Count > TargetCollector.MaxDistinctIdentifiers)
         {
             // Not an open, or the request is refused by the checks anyway.
-            return (true, null);
+            return (true, null, []);
         }
 
         var keys = _access.OpeningKeys(values);
         if (keys.Count == 0)
         {
-            return (true, null);
+            return (true, null, keys);
         }
 
         var held = await OpeningLocks.AcquireAsync(keys, context.HttpContext.RequestAborted).ConfigureAwait(false);
         if (held is not null)
         {
-            return (true, held);
+            return (true, held, keys);
         }
 
         _logger.LogWarning(
@@ -174,7 +203,43 @@ public class LiveTvAccessFilter : IAsyncActionFilter
             caller.UserId.ToString("N"),
             action?.ActionName ?? "(unknown)");
         context.Result = PlainText(StatusCodes.Status403Forbidden, AccessPolicy.DeniedMessage);
-        return (false, null);
+        return (false, null, keys);
+    }
+
+    /// <summary>
+    /// Counts the stream this request opens or joins for its user. Returns <c>false</c> after setting a 409 if users are
+    /// limited to one stream and this one is using another. Exempt callers are only counted (they can share a stream
+    /// with a limited user), never refused.
+    /// </summary>
+    private bool TryReserveStreams(
+        ActionExecutingContext context,
+        ControllerActionDescriptor? action,
+        Caller caller,
+        IReadOnlyCollection<string> openingKeys,
+        out StreamReservation? reservation)
+    {
+        reservation = null;
+        IReadOnlyCollection<string> streams = LiveTvEndpoints.JoinedLiveStreamId(action, context.ActionArguments) is { } joined
+            ? [joined]
+            : LiveTvEndpoints.OpensNow(action, context.ActionArguments) ? AccessService.StreamIdsOf(openingKeys) : [];
+        if (streams.Count == 0)
+        {
+            return true;
+        }
+
+        var enforce = !AccessPolicy.IsExempt(caller) && (Plugin.Instance?.Configuration.LimitUsersToOneStream ?? true);
+        reservation = _streams.TryReserve(caller.UserId, streams, enforce);
+        if (reservation is not null)
+        {
+            return true;
+        }
+
+        _logger.LogInformation(
+            "LiveTvAccess: refused a second live stream for user={UserId} {Action}",
+            caller.UserId.ToString("N"),
+            action?.ActionName ?? "(unknown)");
+        context.Result = PlainText(StatusCodes.Status409Conflict, SecondStreamMessage);
+        return false;
     }
 
     /// <summary>

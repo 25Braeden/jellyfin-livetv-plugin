@@ -1,9 +1,10 @@
 using System;
+using System.Linq;
 
 namespace LiveTvAccess.Core;
 
 /// <summary>
-/// The access rule: admins and API keys pass; everyone else only reaches their own tuner.
+/// The access rule: admins and API keys pass; everyone else only reaches their own tuners.
 /// </summary>
 public static class AccessPolicy
 {
@@ -63,8 +64,8 @@ public static class AccessPolicy
             return AccessDecision.DenyNoLiveTvAccess;
         }
 
-        var own = map.GetTuner(caller.UserId);
-        if (own is null)
+        var own = map.GetTuners(caller.UserId);
+        if (own.Count == 0)
         {
             return AccessDecision.DenyNoTuner;
         }
@@ -74,7 +75,7 @@ public static class AccessPolicy
             return AccessDecision.DenyUnknownTuner;
         }
 
-        return string.Equals(own, targetTunerKey, StringComparison.Ordinal)
+        return own.Contains(targetTunerKey, StringComparer.Ordinal)
             ? AccessDecision.Allow
             : AccessDecision.DenyOtherTuner;
     }
@@ -134,7 +135,8 @@ public static class AccessPolicy
         }
 
         // Same checks as for one of the user's own channels: ready, native permission, and having a tuner.
-        return Decide(caller, map, map.GetTuner(caller.UserId), isReady);
+        var own = map.GetTuners(caller.UserId);
+        return Decide(caller, map, own.Count > 0 ? own[0] : null, isReady);
     }
 
     /// <summary>

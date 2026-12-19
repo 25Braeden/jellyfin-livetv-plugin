@@ -5,7 +5,7 @@ using MediaBrowser.Model.Plugins;
 namespace Jellyfin.Plugin.LiveTvAccess.Configuration;
 
 /// <summary>
-/// Plugin configuration: the tuners and which user gets which tuner.
+/// Plugin configuration: the tuners and which user gets which tuners.
 /// Users not listed get no tuner. Admins and API keys are never restricted.
 /// </summary>
 [SuppressMessage("Performance", "CA1819:Properties should not return arrays", Justification = "XML/JSON config serialization, same as Jellyfin's own options.")]
@@ -21,6 +21,12 @@ public class PluginConfiguration : BasePluginConfiguration
     /// Gets or sets the user-to-tuner assignments, by username.
     /// </summary>
     public UserTunerConfig[] Users { get; set; } = Array.Empty<UserTunerConfig>();
+
+    /// <summary>
+    /// Gets or sets a value indicating whether each non-admin user may only use one live stream at a time, whatever
+    /// tuner it is on. On by default, also for a configuration saved before this setting existed.
+    /// </summary>
+    public bool LimitUsersToOneStream { get; set; } = true;
 
     /// <summary>
     /// Gets or sets every "livetv-*" tag the plugin has applied (maintained by the plugin). Lets it clean up a
