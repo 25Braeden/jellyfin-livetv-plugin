@@ -69,7 +69,7 @@ class ReleasePackageTests(unittest.TestCase):
             env = dict(os.environ, DOTNET_ROOT=str(tools), GIT_DIR=str(ROOT / ".git"))
             subprocess.run(["sh", str(script)], cwd=root, env=env, check=True,
                            capture_output=True, text=True)
-            package = root / "dist/LiveTvAccess_0.1.3.0"
+            package = root / "dist/LiveTvAccess_0.1.4.0"
             manifest = json.loads((package / "meta.json").read_text())
             with self.subTest("targetAbi"):
                 self.assertEqual("12.2.0.0", manifest["targetAbi"])

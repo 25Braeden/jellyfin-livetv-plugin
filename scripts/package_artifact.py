@@ -38,7 +38,7 @@ def main():
     contents["livetvaccess.png"] = (ROOT / "assets/livetvaccess.png").read_bytes()
     manifest = {key: value for key, value in metadata.items() if key != "imageUrl"}
     manifest.update({
-        "changelog": "Several tuners per user; optional limit of one live stream per user (on by default), which also counts live channel items such as Sports Hub games.",
+        "changelog": "Stricter checks of who is asking and what a request names; hides the address of Live TV items in more responses.",
         "targetAbi": abi,
         "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "version": version,

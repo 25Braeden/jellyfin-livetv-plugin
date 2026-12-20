@@ -31,7 +31,7 @@ version is >= the plugin's `targetAbi`, and the two branches target different .N
 12.2.0.0 and 10.11 runs on .NET 9), and the 10.11 build is not supported on 12.2 (Jellyfin may try to load it, but
 it was built against 10.11 APIs). Build from the branch that matches your server.
 
-> **Status: v0.1.3.0, 12.2 port.** The plugin is built against Jellyfin 12.2 and has also been checked on 12.4.0 (see [Compatibility](#compatibility)). It
+> **Status: v0.1.4.0, 12.2 port.** The plugin is built against Jellyfin 12.2 and has also been checked on 12.4.0 (see [Compatibility](#compatibility)). It
 > passes the automated test suite and the live acceptance script (Gate 3, 224/224) on a local 12.2 server, but it
 > has not yet been confirmed with any real client (web, Android TV, iOS); the plan is in
 > [`docs/gate5-test-plan.md`](docs/gate5-test-plan.md). Try it on a test server first, and read [Known limitations / not yet verified](#known-limitations--not-yet-verified).
@@ -104,9 +104,9 @@ Extract a ZIP into its own `LiveTvAccess_<version>` plugin folder, with DLLs and
    scripts/package_release.sh
    ```
 
-   This creates `dist/LiveTvAccess_0.1.3.0/` (two DLLs and a `meta.json`), a manual-deploy tarball, and
-   `dist/LiveTvAccess_0.1.3.0_jellyfin-12.2.zip` for the catalog, and prints SHA-256 sums.
-3. Copy the `LiveTvAccess_0.1.3.0` folder into your Jellyfin `plugins/` directory (for the Docker image, that is
+   This creates `dist/LiveTvAccess_0.1.4.0/` (two DLLs and a `meta.json`), a manual-deploy tarball, and
+   `dist/LiveTvAccess_0.1.4.0_jellyfin-12.2.zip` for the catalog, and prints SHA-256 sums.
+3. Copy the `LiveTvAccess_0.1.4.0` folder into your Jellyfin `plugins/` directory (for the Docker image, that is
    `/config/plugins/`, owned by the user Jellyfin runs as) and restart Jellyfin.
 4. In Jellyfin, for each M3U tuner under *Dashboard > Live TV*, set **Simultaneous stream limit** to at least `1`, and
    to no more than your provider allows. (`0`, unlimited, lets apps play without Jellyfin opening a counted stream.)

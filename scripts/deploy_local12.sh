@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 
-VERSION=0.1.3.0
+VERSION=0.1.4.0
 NAME=LiveTvAccess
 DEST="local12/config/plugins/${NAME}_${VERSION}"
 OUT=src/Jellyfin.Plugin.LiveTvAccess/bin/Release/net10.0

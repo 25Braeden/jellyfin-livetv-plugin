@@ -62,7 +62,7 @@ the guide checks in sections 2 and 13 have no programmes and section 13 aborts.
 scripts/deploy_local12.sh
 ```
 
-This builds the plugin (net10.0) and installs it into `local12/config/plugins/LiveTvAccess_0.1.3.0/`
+This builds the plugin (net10.0) and installs it into `local12/config/plugins/LiveTvAccess_0.1.4.0/`
 with `targetAbi: 12.2.0.0`, then restarts `jellyfin-dev-12`. 12.2 loads a plugin only when the
 server version is >= targetAbi (12.2 source:
 `Emby.Server.Implementations/Plugins/PluginManager.cs:745-755`), and every DLL in the meta.json
