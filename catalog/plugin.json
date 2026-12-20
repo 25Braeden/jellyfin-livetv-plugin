@@ -1,0 +1,9 @@
+{
+  "category": "Live TV",
+  "guid": "4d5aa36c-9164-4f4d-ba7f-0fa6c25bfd28",
+  "name": "LiveTvAccess",
+  "description": "Assign one or more M3U Live TV tuners to each Jellyfin user. Each non-administrator can browse and play only the channels and guide programs belonging to their assigned tuners. Unassigned users receive no Live TV access, while administrators remain unrestricted. Includes a tuner assignment page, an optional limit of one live stream per user, and compatibility health checks. Requires separate playlists with no shared stream URLs.",
+  "overview": "Per-user M3U tuner access with channel and playback restrictions.",
+  "owner": "25Braeden",
+  "imageUrl": "https://raw.githubusercontent.com/25Braeden/jellyfin-livetv-plugin/main/assets/livetvaccess.png"
+}

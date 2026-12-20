@@ -48,6 +48,10 @@ class ReleasePackageTests(unittest.TestCase):
             (root / "scripts").mkdir()
             script = root / "scripts/package_release.sh"
             shutil.copyfile(ROOT / "scripts/package_release.sh", script)
+            for name in ("scripts/package_artifact.py", "catalog/plugin.json", "Directory.Build.props",
+                         "src/Jellyfin.Plugin.LiveTvAccess/Plugin.cs"):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, root / name)
             (root / "assets").mkdir()
             (root / "assets/livetvaccess.png").write_bytes(b"png")
             dlls = ("Jellyfin.Plugin.LiveTvAccess.dll", "LiveTvAccess.Core.dll")
