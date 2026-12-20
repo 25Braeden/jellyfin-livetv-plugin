@@ -207,18 +207,39 @@ public class Fix7Tests
     }
 
     [Fact]
-    public async Task TunerNotMatchingJellyfin_Fails_AndRecoversWhenFixed()
+    public async Task OneTunerNotMatchingJellyfin_OnlyWarns_OtherTunersKeepWorking()
     {
         var w = new World();
         var (service, _, _, log) = Create(w);
         var host2 = w.LiveTv.TunerHosts[1];
         w.LiveTv.TunerHosts = [w.LiveTv.TunerHosts[0]];
         var status = await service.RunAsync("test", CancellationToken.None);
-        Assert.Equal(SelfCheckStatus.Failed, status.State);
-        Assert.Contains(status.Problems, p => p.Contains("tuner2", StringComparison.Ordinal));
+        Assert.Equal(SelfCheckStatus.Healthy, status.State);
+        Assert.True(service.IsHealthy);
+        Assert.Empty(status.Problems);
+        Assert.Contains(status.Warnings, p => p.Contains("tuner2", StringComparison.Ordinal) && p.Contains("other tuners keep working", StringComparison.Ordinal));
         Assert.False(status.Tuners.Single(t => t.Key == "tuner2").InJellyfin);
 
         w.LiveTv.TunerHosts = [w.LiveTv.TunerHosts[0], host2];
+        status = await service.RunAsync("test", CancellationToken.None);
+        Assert.Equal(SelfCheckStatus.Healthy, status.State);
+        Assert.DoesNotContain(status.Warnings, p => p.Contains("tuner2", StringComparison.Ordinal) && p.Contains("not a Jellyfin", StringComparison.Ordinal));
+        Assert.DoesNotContain(log.Messages, m => m.Contains("/tuners/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task EveryTunerNotMatchingJellyfin_Fails_AndRecoversWhenFixed()
+    {
+        var w = new World();
+        var (service, _, _, log) = Create(w);
+        var hosts = w.LiveTv.TunerHosts;
+        w.LiveTv.TunerHosts = [];
+        var status = await service.RunAsync("test", CancellationToken.None);
+        Assert.Equal(SelfCheckStatus.Failed, status.State);
+        Assert.Contains(status.Problems, p => p.Contains("tuner1", StringComparison.Ordinal));
+        Assert.Contains(status.Problems, p => p.Contains("tuner2", StringComparison.Ordinal));
+
+        w.LiveTv.TunerHosts = hosts;
         status = await service.RunAsync("test", CancellationToken.None);
         Assert.Equal(SelfCheckStatus.Healthy, status.State);
         Assert.Contains(log.Messages, m => m.Contains("restored", StringComparison.OrdinalIgnoreCase));

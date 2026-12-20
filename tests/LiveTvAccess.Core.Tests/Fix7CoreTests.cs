@@ -48,20 +48,39 @@ public class Fix7CoreTests
     }
 
     [Fact]
-    public void TunerUrlNotAJellyfinTuner_IsAProblem()
+    public void TunerUrlNotAJellyfinTuner_WithAnotherWorkingTuner_IsAWarning()
     {
         var catalog = Catalog(("t1", Url1), ("t2", Url2));
         var result = TunerHealth.Evaluate(catalog, 2, Map(catalog), [Url1], [Channel(Url1, "http://s/1"), Channel(Url2, "http://s/3")]);
-        Assert.Contains(result.Problems, p => p.Contains("t2", StringComparison.Ordinal) && p.Contains("not a Jellyfin M3U tuner", StringComparison.Ordinal));
+        Assert.Empty(result.Problems);
+        Assert.Contains(result.Warnings, w => w.Contains("t2", StringComparison.Ordinal) && w.Contains("not a Jellyfin M3U tuner", StringComparison.Ordinal));
         Assert.False(result.Tuners.Single(t => t.Key == "t2").InJellyfin);
     }
 
     [Fact]
-    public void TunerWithoutChannels_IsAProblem()
+    public void TunerWithoutChannels_WithAnotherWorkingTuner_IsAWarning()
     {
         var catalog = Catalog(("t1", Url1), ("t2", Url2));
         var result = TunerHealth.Evaluate(catalog, 2, Map(catalog), [Url1, Url2], [Channel(Url1, "http://s/1")]);
-        Assert.Contains(result.Problems, p => p.Contains("t2", StringComparison.Ordinal) && p.Contains("no channels", StringComparison.Ordinal));
+        Assert.Empty(result.Problems);
+        Assert.Contains(result.Warnings, w => w.Contains("t2", StringComparison.Ordinal) && w.Contains("no channels", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void EveryTunerBroken_IsAProblem()
+    {
+        var catalog = Catalog(("t1", Url1), ("t2", Url2));
+        var result = TunerHealth.Evaluate(catalog, 2, Map(catalog), [Url1], []);
+        Assert.Contains(result.Problems, p => p.Contains("t1", StringComparison.Ordinal) && p.Contains("no channels", StringComparison.Ordinal));
+        Assert.Contains(result.Problems, p => p.Contains("t2", StringComparison.Ordinal) && p.Contains("not a Jellyfin M3U tuner", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void OnlyTunerWithoutChannels_IsAProblem()
+    {
+        var catalog = Catalog(("t1", Url1));
+        var result = TunerHealth.Evaluate(catalog, 1, Map(catalog), [Url1], []);
+        Assert.Contains(result.Problems, p => p.Contains("t1", StringComparison.Ordinal) && p.Contains("no channels", StringComparison.Ordinal));
     }
 
     [Fact]

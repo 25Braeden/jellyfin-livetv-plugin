@@ -65,6 +65,7 @@ public static class TunerHealth
 
         var jellyfinUrls = new HashSet<string>(jellyfinM3uUrls.Where(u => !string.IsNullOrEmpty(u))!, StringComparer.Ordinal);
         var tuners = new List<TunerStatus>();
+        var broken = new List<string>();
         foreach (var key in keys)
         {
             var url = catalog.UrlOf(key)!;
@@ -73,17 +74,29 @@ public static class TunerHealth
             tuners.Add(new TunerStatus(key, Redact.Location(url), Redact.ShortHash(url), inJellyfin, counts[key], users));
             if (!inJellyfin)
             {
-                problems.Add($"Tuner '{key}': its URL is not a Jellyfin M3U tuner (the URL must match a Live TV tuner exactly).");
+                broken.Add($"Tuner '{key}': its URL is not a Jellyfin M3U tuner (the URL must match a Live TV tuner exactly).");
             }
             else if (counts[key] == 0)
             {
-                problems.Add($"Tuner '{key}': no channels in the library (wrong URL, empty playlist, or Refresh Guide hasn't run).");
+                broken.Add($"Tuner '{key}': no channels in the library (wrong URL, empty playlist, or Refresh Guide hasn't run).");
             }
 
             if (users == 0)
             {
                 warnings.Add($"Tuner '{key}': no users are assigned to it.");
             }
+        }
+
+        // A broken tuner has no channels the plugin could give anyone: Jellyfin channels that don't resolve to a
+        // configured tuner are tagged unassigned and stay hidden. So one broken tuner only costs its own users that
+        // tuner; Live TV stays up on the others. Only when no tuner works is it a failure (deny all).
+        if (broken.Count > 0 && broken.Count == keys.Count)
+        {
+            problems.AddRange(broken);
+        }
+        else
+        {
+            warnings.AddRange(broken.Select(b => b + " Its users can't watch its channels; the other tuners keep working."));
         }
 
         var unconfigured = jellyfinUrls.Count(u => catalog.ResolveUrl(u) is null);

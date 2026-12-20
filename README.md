@@ -129,7 +129,9 @@ On the plugin's settings page:
 - **Status:** shows the self-check result, per-tuner channel counts, and a "Run check now" button.
 
 **Adding a tuner later:** add it in Jellyfin, let *Refresh Guide* finish so its channels exist, and only then add it
-here. A configured tuner without channels fails the self-check, which denies Live TV to every non-admin.
+here. A configured tuner without channels (or whose URL isn't one of Jellyfin's tuners) is reported as a warning: its
+users can't watch its channels, and the other tuners keep working. Only when every configured tuner is broken does the
+self-check fail and deny Live TV to every non-admin.
 
 Changes apply without a restart. After changing a tuner URL or playlist, run *Scheduled Tasks > Refresh Guide*.
 
